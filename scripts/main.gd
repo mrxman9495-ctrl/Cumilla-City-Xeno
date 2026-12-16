@@ -129,6 +129,12 @@ var menu_panel: PanelContainer
 var context_buttons := {}
 var quality_button: Button
 var weather_button: Button
+var control_panel: PanelContainer
+var cam_sensitivity := 1.0
+var steer_sensitivity := 1.0
+var joystick_sensitivity := 1.0
+var smooth_throttle := 0.0
+var smooth_steer_input := 0.0
 
 var _mat_cache := {}
 var _facade_materials: Array = []
@@ -1525,8 +1531,68 @@ func _build_hud() -> void:
     pause_button.pressed.connect(func() -> void: _toggle_pause())
     hud_layer.add_child(pause_button)
 
+    # --- Control bar: tap CONTROL to tune smooth movement/camera/steering ---
+    var control_button := _make_button("🎛 CONTROL", Vector2(150, 46))
+    control_button.add_theme_font_size_override("font_size", 16)
+    _place(control_button, 0, 0, 0, 0, Vector4(82, 92, 232, 138))
+    hud_layer.add_child(control_button)
+    control_panel = PanelContainer.new()
+    control_panel.add_theme_stylebox_override("panel", _style(Color(0.01, 0.05, 0.09, 0.92), 18, Color(1, 0.72, 0.20, 0.65)))
+    _place(control_panel, 0.5, 0.5, 0.5, 0.5, Vector4(-300, -215, 300, 215))
+    control_panel.visible = false
+    hud_layer.add_child(control_panel)
+    var cvbox := VBoxContainer.new()
+    cvbox.add_theme_constant_override("separation", 12)
+    control_panel.add_child(cvbox)
+    cvbox.add_child(_make_label("🎛 CONTROL BAR", 30, Color(1, 0.86, 0.42), HORIZONTAL_ALIGNMENT_CENTER))
+    cvbox.add_child(_make_label("Slider টেনে নিজের মতো smooth control সাজাও", 17, Color(0.82, 0.90, 0.96), HORIZONTAL_ALIGNMENT_CENTER))
+    _add_control_slider(cvbox, "Camera Sensitivity", cam_sensitivity, func(v: float) -> void: cam_sensitivity = v; _save_game())
+    _add_control_slider(cvbox, "Steering Sensitivity", steer_sensitivity, func(v: float) -> void: steer_sensitivity = v; _save_game())
+    _add_control_slider(cvbox, "Joystick Sensitivity", joystick_sensitivity, func(v: float) -> void: joystick_sensitivity = v; _save_game())
+    var control_row := HBoxContainer.new()
+    control_row.alignment = BoxContainer.ALIGNMENT_CENTER
+    control_row.add_theme_constant_override("separation", 14)
+    cvbox.add_child(control_row)
+    var reset_button := _make_button("RESET", Vector2(150, 54))
+    reset_button.pressed.connect(func() -> void:
+        cam_sensitivity = 1.0
+        steer_sensitivity = 1.0
+        joystick_sensitivity = 1.0
+        _save_game()
+        _show_dialogue(["Control reset hoye geche. Panel bondho kore abar khulle slider update dekhba."], 2.2)
+    )
+    control_row.add_child(reset_button)
+    var close_button := _make_button("CLOSE", Vector2(150, 54))
+    close_button.pressed.connect(func() -> void: control_panel.visible = false)
+    control_row.add_child(close_button)
+    control_button.pressed.connect(func() -> void: control_panel.visible = not control_panel.visible)
+
     _build_menu()
     _refresh_context_buttons()
+
+
+func _add_control_slider(parent: VBoxContainer, title: String, initial: float, on_change: Callable) -> void:
+    var row := HBoxContainer.new()
+    row.add_theme_constant_override("separation", 12)
+    parent.add_child(row)
+    var label := _make_label(title, 19)
+    label.custom_minimum_size = Vector2(235, 38)
+    row.add_child(label)
+    var slider := HSlider.new()
+    slider.min_value = 0.45
+    slider.max_value = 1.85
+    slider.step = 0.05
+    slider.value = initial
+    slider.custom_minimum_size = Vector2(220, 42)
+    slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    row.add_child(slider)
+    var value_label := _make_label("%.2fx" % initial, 19, Color(1, 0.86, 0.42), HORIZONTAL_ALIGNMENT_CENTER)
+    value_label.custom_minimum_size = Vector2(72, 38)
+    row.add_child(value_label)
+    slider.value_changed.connect(func(v: float) -> void:
+        value_label.text = "%.2fx" % v
+        on_change.call(v)
+    )
 
 func _build_menu() -> void:
     menu_panel = PanelContainer.new()
@@ -1660,12 +1726,18 @@ func _load_save() -> void:
         money = int(cfg.get_value("player", "money", money))
         quality_index = clampi(int(cfg.get_value("settings", "quality", 2)), 0, 4)
         mission_index = clampi(int(cfg.get_value("story", "mission", 0)), 0, missions.size())
+        cam_sensitivity = clampf(float(cfg.get_value("controls", "camera", 1.0)), 0.45, 1.85)
+        steer_sensitivity = clampf(float(cfg.get_value("controls", "steering", 1.0)), 0.45, 1.85)
+        joystick_sensitivity = clampf(float(cfg.get_value("controls", "joystick", 1.0)), 0.45, 1.85)
 
 func _save_game() -> void:
     var cfg := ConfigFile.new()
     cfg.set_value("player", "money", money)
     cfg.set_value("settings", "quality", quality_index)
     cfg.set_value("story", "mission", mission_index)
+    cfg.set_value("controls", "camera", cam_sensitivity)
+    cfg.set_value("controls", "steering", steer_sensitivity)
+    cfg.set_value("controls", "joystick", joystick_sensitivity)
     cfg.save(SAVE_PATH)
 
 func _apply_quality(index: int) -> void:
@@ -1805,13 +1877,13 @@ func _unhandled_input(event: InputEvent) -> void:
     if event is InputEventScreenDrag:
         var drag := event as InputEventScreenDrag
         if drag.position.x > vp_size.x * 0.38:
-            cam_yaw -= drag.relative.x * 0.0062
-            cam_pitch = clampf(cam_pitch + drag.relative.y * 0.0048, 0.08, 1.05)
+            cam_yaw -= drag.relative.x * 0.0062 * cam_sensitivity
+            cam_pitch = clampf(cam_pitch + drag.relative.y * 0.0048 * cam_sensitivity, 0.08, 1.05)
     elif event is InputEventMouseMotion:
         var motion := event as InputEventMouseMotion
         if (motion.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0 or ((motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and motion.position.x > vp_size.x * 0.42):
-            cam_yaw -= motion.relative.x * 0.0052
-            cam_pitch = clampf(cam_pitch + motion.relative.y * 0.0042, 0.08, 1.05)
+            cam_yaw -= motion.relative.x * 0.0052 * cam_sensitivity
+            cam_pitch = clampf(cam_pitch + motion.relative.y * 0.0042 * cam_sensitivity, 0.08, 1.05)
     elif event is InputEventMouseButton:
         var mb := event as InputEventMouseButton
         if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1835,7 +1907,7 @@ func _input_vector() -> Vector2:
         return Vector2(test_steer, -test_throttle)
     var v := Vector2.ZERO
     if joystick != null:
-        v = joystick.get("value")
+        v = joystick.get("value") * joystick_sensitivity
     if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
         v.x -= 1.0
     if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
@@ -1844,6 +1916,8 @@ func _input_vector() -> Vector2:
         v.y -= 1.0
     if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
         v.y += 1.0
+    if v.length() < 0.035:
+        return Vector2.ZERO
     if v.length() > 1.0:
         v = v.normalized()
     return v
@@ -1911,9 +1985,9 @@ func _update_player(delta: float) -> void:
         wish = wish.normalized() * minf(1.0, wish_len)
     var running := run_toggle or Input.is_key_pressed(KEY_SHIFT) or input.length() > 0.92
     var max_speed := 7.6 if running else 4.35
-    var accel := 18.0 if player.is_on_floor() else 6.5
     var horizontal := Vector3(player.velocity.x, 0, player.velocity.z)
-    horizontal = horizontal.move_toward(wish * max_speed, accel * delta)
+    var blend := 1.0 - exp(-delta * (11.0 if player.is_on_floor() else 4.5))
+    horizontal = horizontal.lerp(wish * max_speed, blend)
     player.velocity.x = horizontal.x
     player.velocity.z = horizontal.z
     if player.is_on_floor():
@@ -1958,6 +2032,8 @@ func _toggle_vehicle() -> void:
             _show_dialogue(["Kache kono car, bike ba CNG nai. Parked vehicle-er kache jao."], 2.2)
             return
         current_vehicle = v
+        smooth_throttle = 0.0
+        smooth_steer_input = 0.0
         player.visible = false
         player.velocity = Vector3.ZERO
         cam_yaw = float(v["heading"]) + PI
@@ -2011,6 +2087,11 @@ func _update_driving(delta: float) -> void:
         throttle = 1.0
     if brake_held:
         throttle = -1.0
+    steer_input = clampf(steer_input * steer_sensitivity, -1.0, 1.0)
+    smooth_throttle = lerpf(smooth_throttle, throttle, 1.0 - exp(-delta * 7.5))
+    smooth_steer_input = lerpf(smooth_steer_input, steer_input, 1.0 - exp(-delta * 9.0))
+    throttle = smooth_throttle
+    steer_input = smooth_steer_input
     var limits := _vehicle_limits(str(v["kind"]))
     var speed := float(v["speed"])
     if throttle > 0.03:

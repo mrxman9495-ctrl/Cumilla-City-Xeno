@@ -7,7 +7,7 @@ var _raw := Vector2.ZERO
 var _touch_id := -1
 var _center := Vector2.ZERO
 var _knob := Vector2.ZERO
-const DEADZONE := 0.14
+const DEADZONE := 0.10
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(190, 190)
@@ -18,7 +18,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# Smooth the reported value so movement eases in/out instead of snapping.
 	var target := _raw if _touch_id != -1 else Vector2.ZERO
-	value = value.lerp(target, minf(1.0, delta * 18.0))
+	value = value.lerp(target, minf(1.0, delta * 24.0))
 	if value.length() < 0.015 and target == Vector2.ZERO:
 		value = Vector2.ZERO
 	if _touch_id != -1:
