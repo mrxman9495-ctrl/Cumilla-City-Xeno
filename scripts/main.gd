@@ -135,6 +135,8 @@ var steer_sensitivity := 1.0
 var joystick_sensitivity := 1.0
 var smooth_throttle := 0.0
 var smooth_steer_input := 0.0
+var outfit_index := 0
+var outfit_button: Button
 
 var _mat_cache := {}
 var _facade_materials: Array = []
@@ -1159,7 +1161,7 @@ func _build_tomsom_reference() -> void:
         add_cylinder(self, Vector3(bx, 1.35, 8.9), 0.09, 2.7, mat(Color(0.28, 0.30, 0.33), 0.45, 0.65), Vector3.ZERO, 6)
 
 # ---------------------------------------------------------------- characters
-func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color, female: bool = false) -> Dictionary:
+func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color, female: bool = false, style: String = "casual") -> Dictionary:
     var root := Node3D.new()
     var parts := {"root": root}
     var shirt_mat := mat(shirt, 0.82)
@@ -1172,12 +1174,61 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
     add_box(root, Vector3(0, 1.18, 0), Vector3(0.58, 0.78, 0.34), shirt_mat, Vector3.ZERO, false, "Torso")
     add_box(root, Vector3(0, 1.22, -0.185), Vector3(0.40, 0.62, 0.035), mat(shirt.lightened(0.18), 0.82))
     add_box(root, Vector3(0, 0.82, 0), Vector3(0.60, 0.13, 0.36), mat(Color(0.12, 0.10, 0.09), 0.75))
-    add_box(root, Vector3(0, 1.20, 0.28), Vector3(0.46, 0.62, 0.22), mat(Color(0.14, 0.20, 0.28), 0.88), Vector3.ZERO, false, "Backpack")
-    add_box(root, Vector3(0, 1.20, 0.405), Vector3(0.34, 0.42, 0.03), mat(Color(0.96, 0.62, 0.12), 0.8))
+    if style == "casual":
+        add_box(root, Vector3(0, 1.20, 0.28), Vector3(0.46, 0.62, 0.22), mat(Color(0.14, 0.20, 0.28), 0.88), Vector3.ZERO, false, "Backpack")
+        add_box(root, Vector3(0, 1.20, 0.405), Vector3(0.34, 0.42, 0.03), mat(Color(0.96, 0.62, 0.12), 0.8))
     add_box(root, Vector3(0, 1.20, -0.205), Vector3(0.045, 0.68, 0.025), mat(Color(0.08, 0.08, 0.10), 0.55, 0.35)) # zipper
     add_box(root, Vector3(-0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
     add_box(root, Vector3(0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
     add_box(root, Vector3(0, 0.82, -0.195), Vector3(0.16, 0.10, 0.035), mat(Color(0.82, 0.84, 0.86), 0.28, 0.85)) # belt buckle
+
+    if style == "bunny":
+        # Black tailcoat suit, white shirt, tie, rose pin and silver chain.
+        add_box(root, Vector3(0, 1.22, -0.20), Vector3(0.34, 0.68, 0.045), mat(Color(0.94, 0.94, 0.92), 0.78))
+        add_box(root, Vector3(0, 1.20, -0.235), Vector3(0.11, 0.62, 0.035), mat(Color(0.05, 0.05, 0.07), 0.62))
+        add_box(root, Vector3(-0.10, 1.54, -0.24), Vector3(0.16, 0.07, 0.04), mat(Color(0.94, 0.94, 0.92), 0.7), Vector3(0, 0, deg_to_rad(24)))
+        add_box(root, Vector3(0.10, 1.54, -0.24), Vector3(0.16, 0.07, 0.04), mat(Color(0.94, 0.94, 0.92), 0.7), Vector3(0, 0, deg_to_rad(-24)))
+        add_box(root, Vector3(-0.22, 1.34, -0.20), Vector3(0.16, 0.52, 0.04), mat(Color(0.16, 0.16, 0.19), 0.58), Vector3(0, 0, deg_to_rad(-13)))
+        add_box(root, Vector3(0.22, 1.34, -0.20), Vector3(0.16, 0.52, 0.04), mat(Color(0.16, 0.16, 0.19), 0.58), Vector3(0, 0, deg_to_rad(13)))
+        add_sphere(root, Vector3(0.22, 1.43, -0.25), 0.065, mat(Color(0.10, 0.10, 0.13), 0.5, 0.3))
+        add_box(root, Vector3(0, 0.72, 0.24), Vector3(0.52, 0.78, 0.10), mat(Color(0.07, 0.07, 0.09), 0.72), Vector3(deg_to_rad(7), 0, 0), false, "Tailcoat")
+        add_box(root, Vector3(0, 0.84, -0.20), Vector3(0.42, 0.11, 0.045), mat(Color(0.78, 0.82, 0.86), 0.24, 0.9))
+        for chain_i in 8:
+            var ct := float(chain_i) / 7.0
+            add_sphere(root, Vector3(lerpf(0.18, 0.34, ct), lerpf(0.82, 0.55, ct) - sin(ct * PI) * 0.06, -0.22), 0.022, mat(Color(0.86, 0.90, 0.94), 0.22, 0.9))
+    elif style == "tattoo":
+        # Shirtless tattoo torso, gold RICH chain.
+        add_box(root, Vector3(0, 1.18, -0.185), Vector3(0.50, 0.70, 0.035), skin_mat)
+        for tattoo_i in 12:
+            var tx := -0.20 + float(tattoo_i % 4) * 0.13
+            var ty := 1.42 - float(tattoo_i / 4) * 0.22
+            add_box(root, Vector3(tx, ty, -0.21), Vector3(0.10, 0.16, 0.018), mat(Color(0.12, 0.20, 0.20), 0.82), Vector3(0, 0, float(tattoo_i) * 0.35))
+            add_box(root, Vector3(tx, ty, 0.185), Vector3(0.11, 0.17, 0.018), mat(Color(0.10, 0.18, 0.18), 0.82), Vector3(0, 0, -float(tattoo_i) * 0.3))
+        for chain_i in 13:
+            var ca := lerpf(-0.85, 0.85, float(chain_i) / 12.0)
+            add_sphere(root, Vector3(sin(ca) * 0.25, 1.50 - cos(ca) * 0.20 + 0.20, -0.23), 0.028, mat(Color(0.98, 0.74, 0.16), 0.24, 0.85, 0.35))
+        add_box(root, Vector3(0, 1.18, -0.25), Vector3(0.24, 0.13, 0.04), mat(Color(0.98, 0.74, 0.16), 0.24, 0.85, 0.35))
+        add_label(root, "RICH", Vector3(0, 1.18, -0.28), 42, Color(0.08, 0.06, 0.02), 0.0, 0.0035)
+
+    elif style == "plaid":
+        # White cloud sweater, red bow, plush crossbody bag.
+        add_box(root, Vector3(0, 0.86, 0), Vector3(0.62, 0.18, 0.38), mat(Color(0.88, 0.86, 0.82), 0.92))
+        for rib_i in range(-4, 5):
+            add_box(root, Vector3(float(rib_i) * 0.065, 0.86, -0.20), Vector3(0.025, 0.17, 0.025), mat(Color(0.72, 0.70, 0.66), 0.92))
+        add_box(root, Vector3(-0.10, 1.48, -0.23), Vector3(0.18, 0.09, 0.045), mat(Color(0.82, 0.08, 0.12), 0.72), Vector3(0, 0, deg_to_rad(28)))
+        add_box(root, Vector3(0.10, 1.48, -0.23), Vector3(0.18, 0.09, 0.045), mat(Color(0.82, 0.08, 0.12), 0.72), Vector3(0, 0, deg_to_rad(-28)))
+        add_sphere(root, Vector3(0, 1.48, -0.25), 0.055, mat(Color(0.96, 0.74, 0.20), 0.3, 0.7, 0.3))
+        add_box(root, Vector3(0, 1.34, 0.21), Vector3(0.30, 0.16, 0.045), mat(Color(0.82, 0.08, 0.12), 0.72))
+        for cloud_i in range(-2, 3):
+            add_sphere(root, Vector3(float(cloud_i) * 0.13, 1.30 + (0.08 if cloud_i % 2 == 0 else 0.0), 0.20), 0.105, mat(Color(0.96, 0.95, 0.92), 0.92), Vector3(1.15, 0.8, 0.45))
+        var strap := add_box(root, Vector3(0.02, 1.22, -0.24), Vector3(0.045, 0.78, 0.03), mat(Color(0.42, 0.26, 0.16), 0.8), Vector3(0, 0, deg_to_rad(-38)))
+        strap.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_sphere(root, Vector3(0.24, 0.98, -0.25), 0.17, mat(Color(0.94, 0.90, 0.84), 0.9), Vector3(1, 0.92, 0.62))
+        add_sphere(root, Vector3(0.14, 1.13, -0.25), 0.065, mat(Color(0.94, 0.90, 0.84), 0.9))
+        add_sphere(root, Vector3(0.34, 1.13, -0.25), 0.065, mat(Color(0.94, 0.90, 0.84), 0.9))
+        add_sphere(root, Vector3(0.19, 1.00, -0.36), 0.028, mat(Color(0.08, 0.06, 0.06), 0.6))
+        add_sphere(root, Vector3(0.29, 1.00, -0.36), 0.028, mat(Color(0.08, 0.06, 0.06), 0.6))
+        add_sphere(root, Vector3(0.24, 0.92, -0.36), 0.035, mat(Color(0.48, 0.26, 0.18), 0.7))
     add_cylinder(root, Vector3(0, 1.58, 0), 0.11, 0.22, skin_mat, Vector3.ZERO, 10) # neck
     add_box(root, Vector3(0, 1.53, -0.13), Vector3(0.42, 0.12, 0.18), mat(shirt.darkened(0.20), 0.85), Vector3(deg_to_rad(12), 0, 0)) # collar
 
@@ -1200,6 +1251,47 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
     for hair_i in range(-2, 3):
         add_box(root, Vector3(float(hair_i) * 0.085, 2.13, -0.08 + absf(float(hair_i)) * 0.025), Vector3(0.07, 0.16, 0.22), hair_mat, Vector3(deg_to_rad(-18), 0, float(hair_i) * 0.08))
 
+    if style == "bunny":
+        # Dark bunny mask: magenta upright ear, cyan bent ear, glowing eyes.
+        add_sphere(root, Vector3(0, 1.84, -0.015), 0.285, mat(Color(0.16, 0.10, 0.28), 0.58, 0.18), Vector3(0.94, 1.08, 0.98))
+        var ear_l := add_cylinder(root, Vector3(-0.13, 2.48, 0.02), 0.105, 0.92, mat(Color(0.16, 0.08, 0.30), 0.58, 0.15, 0.25), Vector3(0, 0, deg_to_rad(7)), 12, 0.035)
+        ear_l.scale.z = 0.52
+        add_box(root, Vector3(-0.16, 2.52, -0.045), Vector3(0.09, 0.78, 0.035), mat(Color(0.94, 0.08, 0.86), 0.42, 0.1, 1.5), Vector3(0, 0, deg_to_rad(7)))
+        var ear_r := add_cylinder(root, Vector3(0.17, 2.28, 0.02), 0.10, 0.58, mat(Color(0.05, 0.72, 0.78), 0.5, 0.12, 0.55), Vector3(0, 0, deg_to_rad(-18)), 12, 0.075)
+        ear_r.scale.z = 0.52
+        add_box(root, Vector3(0.31, 2.55, 0.02), Vector3(0.34, 0.13, 0.07), mat(Color(0.05, 0.78, 0.84), 0.5, 0.12, 0.55), Vector3(0, 0, deg_to_rad(-24)))
+        add_sphere(root, Vector3(-0.10, 1.86, -0.265), 0.055, mat(Color(0.96, 0.08, 0.92), 0.3, 0.1, 2.2), Vector3(1.25, 0.75, 0.45))
+        add_sphere(root, Vector3(0.11, 1.86, -0.265), 0.055, mat(Color(0.96, 0.08, 0.92), 0.3, 0.1, 2.2), Vector3(1.25, 0.75, 0.45))
+        add_box(root, Vector3(0.02, 1.68, -0.285), Vector3(0.13, 0.025, 0.025), mat(Color(0.92, 0.92, 0.92), 0.6), Vector3(0, 0, deg_to_rad(42)))
+        add_box(root, Vector3(0.02, 1.68, -0.285), Vector3(0.13, 0.025, 0.025), mat(Color(0.92, 0.92, 0.92), 0.6), Vector3(0, 0, deg_to_rad(-42)))
+        for stitch_i in range(-2, 3):
+            add_box(root, Vector3(float(stitch_i) * 0.055, 1.58, -0.255), Vector3(0.018, 0.07, 0.02), mat(Color(0.55, 0.55, 0.60), 0.7))
+    elif style == "tattoo":
+        # Black grin mask, purple eye glow, topknot with magenta streak.
+        add_sphere(root, Vector3(0, 1.76, -0.10), 0.24, mat(Color(0.04, 0.04, 0.06), 0.62), Vector3(0.92, 0.82, 0.82))
+        add_sphere(root, Vector3(-0.09, 1.86, -0.27), 0.052, mat(Color(0.96, 0.96, 0.96), 0.35, 0.05, 0.7), Vector3(1, 1.25, 0.4))
+        add_sphere(root, Vector3(0.09, 1.86, -0.27), 0.052, mat(Color(0.96, 0.96, 0.96), 0.35, 0.05, 0.7), Vector3(1, 1.25, 0.4))
+        for tooth_i in range(-3, 4):
+            add_box(root, Vector3(float(tooth_i) * 0.045, 1.68 - absf(float(tooth_i)) * 0.008, -0.285), Vector3(0.035, 0.10 - absf(float(tooth_i)) * 0.012, 0.025), mat(Color(0.96, 0.96, 0.96), 0.55), Vector3(0, 0, deg_to_rad(180)))
+        add_sphere(root, Vector3(0, 2.16, 0.10), 0.13, hair_mat, Vector3(0.9, 0.8, 0.9))
+        add_box(root, Vector3(-0.08, 2.08, -0.13), Vector3(0.07, 0.22, 0.06), mat(Color(0.90, 0.10, 0.78), 0.7, 0.05, 0.5), Vector3(deg_to_rad(-14), 0, deg_to_rad(10)))
+
+    elif style == "plaid":
+        # Twin buns, gold/red ornaments, long black-gold ribbons, red mask.
+        for side in [-1.0, 1.0]:
+            add_sphere(root, Vector3(side * 0.24, 2.02, 0.02), 0.14, hair_mat, Vector3(1, 0.9, 1))
+            add_cylinder(root, Vector3(side * 0.24, 2.02, -0.10), 0.085, 0.05, mat(Color(0.10, 0.08, 0.06), 0.45, 0.5), Vector3(deg_to_rad(90), 0, 0), 14)
+            add_sphere(root, Vector3(side * 0.24, 2.14, -0.08), 0.045, mat(Color(0.88, 0.08, 0.10), 0.5, 0.2, 0.35))
+            var ribbon := add_box(root, Vector3(side * 0.38, 1.48, 0.16), Vector3(0.24, 1.05, 0.045), mat(Color(0.05, 0.045, 0.05), 0.72), Vector3(deg_to_rad(8), 0, side * deg_to_rad(13)), false, "GoldRibbon")
+            ribbon.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            for swirl_i in 5:
+                add_sphere(root, Vector3(side * (0.32 + float(swirl_i) * 0.025), 1.86 - float(swirl_i) * 0.19, 0.20), 0.045, mat(Color(0.92, 0.68, 0.18), 0.32, 0.75, 0.35), Vector3(1, 1, 0.35))
+            add_box(root, Vector3(side * 0.47, 0.98, 0.18), Vector3(0.28, 0.07, 0.05), mat(Color(0.92, 0.68, 0.18), 0.32, 0.75, 0.35), Vector3(0, 0, side * deg_to_rad(13)))
+        add_box(root, Vector3(0, 1.66, -0.24), Vector3(0.30, 0.18, 0.06), mat(Color(0.08, 0.06, 0.07), 0.68))
+        add_box(root, Vector3(0, 1.66, -0.28), Vector3(0.16, 0.07, 0.025), mat(Color(0.86, 0.08, 0.12), 0.65))
+        add_sphere(root, Vector3(-0.34, 1.28, -0.12), 0.075, mat(Color(1.0, 0.92, 0.72), 0.35, 0.05, 1.6))
+        add_sphere(root, Vector3(0.36, 1.10, 0.10), 0.065, mat(Color(1.0, 0.92, 0.72), 0.35, 0.05, 1.6))
+
     # Animated limb pivots. Meshes hang below each pivot.
     for side in [-1.0, 1.0]:
         var key := "l" if side < 0 else "r"
@@ -1209,6 +1301,17 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
         add_box(arm, Vector3(0, -0.24, 0), Vector3(0.20, 0.48, 0.23), shirt_mat)
         add_sphere(arm, Vector3(0, -0.50, 0), 0.105, shirt_mat) # elbow
         add_box(arm, Vector3(0, -0.66, -0.015), Vector3(0.16, 0.34, 0.18), skin_mat) # forearm
+        if style == "tattoo":
+            for tat_i in 7:
+                add_box(arm, Vector3(rng.randf_range(-0.07, 0.07), -0.18 - float(tat_i) * 0.10, -0.125), Vector3(0.13, 0.11, 0.025), mat([Color(0.10, 0.22, 0.22), Color(0.42, 0.16, 0.14), Color(0.14, 0.30, 0.24)][tat_i % 3], 0.82), Vector3(0, 0, rng.randf_range(-0.5, 0.5)))
+        elif style == "plaid":
+            for cloud_i in 4:
+                add_sphere(arm, Vector3(0, -0.20 - float(cloud_i) * 0.15, -0.13), 0.105, mat(Color(0.97, 0.96, 0.93), 0.92), Vector3(1.05, 0.8, 0.5))
+            add_box(arm, Vector3(0, -0.78, -0.015), Vector3(0.19, 0.13, 0.21), mat(Color(0.88, 0.86, 0.82), 0.92))
+        elif style == "bunny":
+            add_box(arm, Vector3(0, -0.82, -0.015), Vector3(0.18, 0.09, 0.20), mat(Color(0.94, 0.94, 0.92), 0.75))
+            for btn_i in 3:
+                add_sphere(arm, Vector3(side * 0.105, -0.58 - float(btn_i) * 0.09, 0), 0.022, mat(Color(0.82, 0.86, 0.90), 0.25, 0.85))
         add_sphere(arm, Vector3(0, -0.88, -0.02), 0.105, skin_mat) # hand
         if side < 0:
             add_cylinder(arm, Vector3(0, -0.76, -0.02), 0.105, 0.07, mat(Color(0.08, 0.08, 0.10), 0.4, 0.5), Vector3.ZERO, 12) # watch
@@ -1218,10 +1321,31 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
         root.add_child(leg)
         add_box(leg, Vector3(0, -0.27, 0), Vector3(0.24, 0.54, 0.27), pants_mat) # thigh
         add_sphere(leg, Vector3(0, -0.55, -0.02), 0.125, pants_mat) # knee
-        add_box(leg, Vector3(0, -0.68, 0), Vector3(0.20, 0.30, 0.22), pants_mat) # shin
-        add_box(leg, Vector3(0, -0.80, 0), Vector3(0.19, 0.08, 0.20), mat(Color(0.92, 0.92, 0.92), 0.85)) # sock
-        add_box(leg, Vector3(0, -0.82, -0.07), Vector3(0.24, 0.13, 0.42), shoe_mat)
-        add_box(leg, Vector3(0, -0.705, -0.07), Vector3(0.25, 0.035, 0.43), mat(Color(0.94, 0.94, 0.94), 0.65))
+        add_box(leg, Vector3(0, -0.68, 0), Vector3(0.20, 0.30, 0.22), skin_mat if style == "tattoo" else pants_mat) # shin
+        if style == "plaid":
+            for stripe_i in range(-1, 2):
+                add_box(leg, Vector3(float(stripe_i) * 0.085, -0.42, -0.145), Vector3(0.028, 0.82, 0.018), mat(Color(0.92, 0.94, 0.96), 0.82))
+            for stripe_i in 5:
+                add_box(leg, Vector3(0, -0.12 - float(stripe_i) * 0.17, -0.145), Vector3(0.25, 0.028, 0.018), mat(Color(0.92, 0.94, 0.96), 0.82))
+            add_box(leg, Vector3(0, -0.845, -0.07), Vector3(0.23, 0.045, 0.42), mat(Color(0.08, 0.08, 0.10), 0.75), Vector3.ZERO, false, "FlipFlop")
+            add_box(leg, Vector3(-0.055, -0.805, -0.16), Vector3(0.045, 0.035, 0.24), mat(Color(0.88, 0.16, 0.12), 0.7), Vector3(0, deg_to_rad(24), 0))
+            add_box(leg, Vector3(0.055, -0.805, -0.16), Vector3(0.045, 0.035, 0.24), mat(Color(0.88, 0.16, 0.12), 0.7), Vector3(0, deg_to_rad(-24), 0))
+        elif style == "tattoo":
+            add_box(leg, Vector3(0, -0.50, 0), Vector3(0.27, 0.16, 0.30), mat(Color(0.62, 0.82, 0.92), 0.88)) # rolled shorts cuff
+            add_box(leg, Vector3(0, -0.845, -0.07), Vector3(0.23, 0.045, 0.42), mat(Color(0.10, 0.16, 0.28), 0.75), Vector3.ZERO, false, "FlipFlop")
+            add_box(leg, Vector3(-0.055, -0.805, -0.16), Vector3(0.045, 0.035, 0.24), mat(Color(0.88, 0.16, 0.12), 0.7), Vector3(0, deg_to_rad(24), 0))
+            add_box(leg, Vector3(0.055, -0.805, -0.16), Vector3(0.045, 0.035, 0.24), mat(Color(0.88, 0.16, 0.12), 0.7), Vector3(0, deg_to_rad(-24), 0))
+        elif style == "bunny":
+            add_box(leg, Vector3(0, -0.74, -0.03), Vector3(0.26, 0.28, 0.34), mat(Color(0.18, 0.20, 0.26), 0.38, 0.65), Vector3.ZERO, false, "FutureBoot")
+            add_box(leg, Vector3(0, -0.845, -0.10), Vector3(0.27, 0.11, 0.48), mat(Color(0.30, 0.34, 0.42), 0.32, 0.72))
+            add_box(leg, Vector3(0, -0.875, -0.28), Vector3(0.24, 0.07, 0.16), mat(Color(0.08, 0.42, 0.96), 0.3, 0.4, 0.8))
+            add_box(leg, Vector3(side * 0.17, -0.62, 0.10), Vector3(0.06, 0.34, 0.30), mat(Color(0.72, 0.08, 0.82), 0.45, 0.25, 0.7), Vector3(deg_to_rad(-18), 0, side * deg_to_rad(16)))
+            var ring := add_cylinder(leg, Vector3(side * 0.16, -0.78, -0.02), 0.16, 0.045, mat(Color(1.0, 0.48, 0.08), 0.3, 0.2, 2.0), Vector3(0, 0, deg_to_rad(90)), 20)
+            ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        else:
+            add_box(leg, Vector3(0, -0.80, 0), Vector3(0.19, 0.08, 0.20), mat(Color(0.92, 0.92, 0.92), 0.85)) # sock
+            add_box(leg, Vector3(0, -0.82, -0.07), Vector3(0.24, 0.13, 0.42), shoe_mat)
+            add_box(leg, Vector3(0, -0.705, -0.07), Vector3(0.25, 0.035, 0.43), mat(Color(0.94, 0.94, 0.94), 0.65))
         parts["leg_" + key] = leg
     return parts
 
@@ -1245,6 +1369,36 @@ func _animate_character(parts: Dictionary, speed: float, phase: float, airborne:
     var root: Node3D = parts["root"]
     root.position.y = absf(sin(phase * 2.0)) * 0.045 * swing
 
+
+func _outfit_style() -> String:
+    return ["bunny", "tattoo", "plaid", "casual"][clampi(outfit_index, 0, 3)]
+
+func _make_outfit_character() -> Dictionary:
+    match _outfit_style():
+        "bunny":
+            return _make_character(Color(0.08, 0.08, 0.10), Color(0.09, 0.09, 0.11), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false, "bunny")
+        "tattoo":
+            return _make_character(Color(0.62, 0.42, 0.28), Color(0.48, 0.74, 0.88), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false, "tattoo")
+        "plaid":
+            return _make_character(Color(0.94, 0.93, 0.90), Color(0.08, 0.09, 0.11), Color(0.72, 0.52, 0.38), Color(0.04, 0.035, 0.035), true, "plaid")
+        _:
+            return _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false, "casual")
+
+func _apply_outfit(announce: bool = true) -> void:
+    if player == null:
+        return
+    if player_visual != null:
+        player.remove_child(player_visual)
+        player_visual.queue_free()
+    player_parts = _make_outfit_character()
+    player_visual = player_parts["root"]
+    player.add_child(player_visual)
+    if outfit_button != null:
+        outfit_button.text = "👕 " + ["BUNNY SUIT", "TATTOO", "WHITE PLAID", "ARIF"][clampi(outfit_index, 0, 3)]
+    _save_game()
+    if announce:
+        _show_dialogue(["Outfit change: " + ["🐰 Bunny Suit", "🔥 Tattoo Street", "🤍 White Plaid", "🎒 Arif Casual"][clampi(outfit_index, 0, 3)]], 2.0)
+
 func _build_player() -> void:
     player = CharacterBody3D.new()
     player.name = "Player"
@@ -1259,7 +1413,7 @@ func _build_player() -> void:
     cs.shape = capsule
     cs.position.y = 0.92
     player.add_child(cs)
-    player_parts = _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false)
+    player_parts = _make_outfit_character()
     player_visual = player_parts["root"]
     player.add_child(player_visual)
     var p_shadow := add_cylinder(player, Vector3(0, 0.035, 0), 0.52, 0.018, mat(Color(0, 0, 0, 0.30), 1.0), Vector3.ZERO, 18)
@@ -1324,7 +1478,7 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         _add_wheel(root, Vector3(0, 0.36, -0.88), 0.36, 0.16, true, wheels, steer_wheels)
         _add_wheel(root, Vector3(0, 0.36, 0.88), 0.36, 0.18, false, wheels, steer_wheels)
         # Rider appears only while the player is driving the bike.
-        var rider_parts := _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false)
+        var rider_parts := _make_outfit_character()
         var rider: Node3D = rider_parts["root"]
         rider.position = Vector3(0, 0.55, 0.38)
         rider.rotation.x = deg_to_rad(-10)
@@ -1360,7 +1514,7 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         _add_wheel(root, Vector3(0, 0.38, -1.08), 0.38, 0.09, true, wheels, steer_wheels)
         _add_wheel(root, Vector3(-0.66, 0.40, 0.92), 0.40, 0.10, false, wheels, steer_wheels)
         _add_wheel(root, Vector3(0.66, 0.40, 0.92), 0.40, 0.10, false, wheels, steer_wheels)
-        var rider_parts := _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false)
+        var rider_parts := _make_outfit_character()
         var rider: Node3D = rider_parts["root"]
         rider.position = Vector3(0, 0.62, -0.38)
         rider.rotation.x = deg_to_rad(-8)
@@ -1565,7 +1719,16 @@ func _spawn_pedestrians() -> void:
         var b: Vector3 = route[(wp + 1) % 4]
         var pos := a.lerp(b, rng.randf())
         var female := i % 3 == 0
-        var parts := _make_character(shirts[i % shirts.size()], Color(0.14 + (i % 4) * 0.08, 0.16, 0.24), skins[i % skins.size()], Color(0.05, 0.04, 0.04), female)
+        var ped_style := "bunny" if i % 9 == 0 else ("tattoo" if i % 9 == 4 else ("plaid" if i % 9 == 7 else "casual"))
+        var parts: Dictionary
+        if ped_style == "bunny":
+            parts = _make_character(Color(0.08, 0.08, 0.10), Color(0.09, 0.09, 0.11), skins[i % skins.size()], Color(0.05, 0.04, 0.04), false, "bunny")
+        elif ped_style == "tattoo":
+            parts = _make_character(skins[i % skins.size()], Color(0.48, 0.74, 0.88), skins[i % skins.size()], Color(0.05, 0.04, 0.04), false, "tattoo")
+        elif ped_style == "plaid":
+            parts = _make_character(Color(0.94, 0.93, 0.90), Color(0.08, 0.09, 0.11), skins[i % skins.size()], Color(0.04, 0.035, 0.035), true, "plaid")
+        else:
+            parts = _make_character(shirts[i % shirts.size()], Color(0.14 + (i % 4) * 0.08, 0.16, 0.24), skins[i % skins.size()], Color(0.05, 0.04, 0.04), female)
         var root: Node3D = parts["root"]
         root.position = pos + Vector3(0, 0.12, 0)
         root.scale = Vector3.ONE * rng.randf_range(0.94, 1.04)
@@ -1747,6 +1910,15 @@ func _build_hud() -> void:
     close_button.pressed.connect(func() -> void: control_panel.visible = false)
     control_row.add_child(close_button)
     control_button.pressed.connect(func() -> void: control_panel.visible = not control_panel.visible)
+    outfit_button = _make_button("👕 BUNNY SUIT", Vector2(170, 46))
+    outfit_button.add_theme_font_size_override("font_size", 16)
+    _place(outfit_button, 0, 0, 0, 0, Vector4(242, 92, 412, 138))
+    hud_layer.add_child(outfit_button)
+    outfit_button.pressed.connect(func() -> void:
+        outfit_index = (outfit_index + 1) % 4
+        _apply_outfit()
+    )
+    outfit_button.text = "👕 " + ["BUNNY SUIT", "TATTOO", "WHITE PLAID", "ARIF"][clampi(outfit_index, 0, 3)]
 
     _build_menu()
     _refresh_context_buttons()
@@ -1910,6 +2082,7 @@ func _load_save() -> void:
         cam_sensitivity = clampf(float(cfg.get_value("controls", "camera", 1.0)), 0.45, 1.85)
         steer_sensitivity = clampf(float(cfg.get_value("controls", "steering", 1.0)), 0.45, 1.85)
         joystick_sensitivity = clampf(float(cfg.get_value("controls", "joystick", 1.0)), 0.45, 1.85)
+        outfit_index = clampi(int(cfg.get_value("player", "outfit", 0)), 0, 3)
 
 func _save_game() -> void:
     var cfg := ConfigFile.new()
@@ -1919,6 +2092,7 @@ func _save_game() -> void:
     cfg.set_value("controls", "camera", cam_sensitivity)
     cfg.set_value("controls", "steering", steer_sensitivity)
     cfg.set_value("controls", "joystick", joystick_sensitivity)
+    cfg.set_value("player", "outfit", outfit_index)
     cfg.save(SAVE_PATH)
 
 func _apply_quality(index: int) -> void:
