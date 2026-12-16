@@ -113,7 +113,7 @@ var time_of_day := 10.5 # 24h clock, advances in game
 var weather := "Clear" # Clear, Cloudy, Rain
 var weather_timer := 75.0
 var quality_index := 1 # 0 Low, 1 Medium, 2 High, 3 Ultra
-var quality_names := ["Low", "Medium", "High", "Ultra"]
+var quality_names := ["Low", "Medium", "High", "Ultra", "Extreme"]
 
 # HUD
 var hud_layer: CanvasLayer
@@ -136,6 +136,17 @@ var _asphalt_tex: Texture2D
 var _concrete_tex: Texture2D
 var _grass_tex: Texture2D
 var _brick_tex: Texture2D
+var _asphalt_normal: Texture2D
+var _asphalt_rough: Texture2D
+var _concrete_normal: Texture2D
+var _facade_normal: Texture2D
+var _asphalt_materials: Array = []
+var _puddle_material: StandardMaterial3D
+var _wet_streak_material: StandardMaterial3D
+var _mm_transforms := {}
+var _mm_materials := {}
+var _stream_nodes: Array = []
+var _stream_timer := 0.0
 
 func _ready() -> void:
     rng.seed = 20261216
@@ -166,6 +177,10 @@ func _make_textures() -> void:
     _concrete_tex = _make_noise_texture(Color(0.62, 0.63, 0.60), 0.10, 23)
     _grass_tex = _make_noise_texture(Color(0.16, 0.42, 0.18), 0.16, 37)
     _brick_tex = _make_brick_texture()
+    _asphalt_normal = _make_normal_texture(11, 2.4)
+    _asphalt_rough = _make_roughness_texture(11, 0.72, 0.98)
+    _concrete_normal = _make_normal_texture(23, 1.5)
+    _facade_normal = _make_facade_normal_texture()
     var facade_colors := [
         Color(0.86, 0.80, 0.68), Color(0.72, 0.78, 0.82), Color(0.88, 0.66, 0.52),
         Color(0.62, 0.76, 0.68), Color(0.92, 0.88, 0.82), Color(0.55, 0.62, 0.78),
@@ -175,28 +190,31 @@ func _make_textures() -> void:
         var tex := _make_facade_texture(facade_colors[i], 100 + i * 17)
         var m := StandardMaterial3D.new()
         m.albedo_texture = tex
-        m.roughness = 0.82
-        m.metallic = 0.02
+        m.roughness = 0.78
+        m.metallic = 0.03
+        m.normal_enabled = true
+        m.normal_texture = _facade_normal
+        m.normal_scale = 0.65
         m.set("texture_repeat", 1) # TextureRepeat enabled
         _facade_materials.append(m)
 
 func _make_noise_texture(base: Color, variation: float, seed_value: int) -> Texture2D:
-    var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
-    for y in 128:
-        for x in 128:
-            var n := _noise_value(x, y, seed_value) - 0.5
+    var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+    for y in 256:
+        for x in 256:
+            var n := (_noise_value(x, y, seed_value) - 0.5) * 0.65 + (_noise_value(x / 8, y / 8, seed_value + 5) - 0.5) * 0.35
             var stripe := sin(float(x + y) * 0.35) * 0.015
             var c := base.lightened(n * variation * 2.0 + stripe)
             img.set_pixel(x, y, c)
     return ImageTexture.create_from_image(img)
 
 func _make_brick_texture() -> Texture2D:
-    var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
-    for y in 128:
-        for x in 128:
-            var row := y / 16
-            var offset := 32 if row % 2 == 0 else 0
-            var mortar := y % 16 < 2 or (x + offset) % 64 < 3
+    var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+    for y in 256:
+        for x in 256:
+            var row := y / 32
+            var offset := 64 if row % 2 == 0 else 0
+            var mortar := y % 32 < 3 or (x + offset) % 128 < 4
             var n := _noise_value(x, y, 71) * 0.12
             var c := Color(0.72, 0.68, 0.60) if mortar else Color(0.58 + n, 0.28 + n * 0.5, 0.20)
             img.set_pixel(x, y, c)
@@ -207,7 +225,9 @@ func _make_facade_texture(base: Color, seed_value: int) -> Texture2D:
     for y in 256:
         for x in 256:
             var n := (_noise_value(x / 4, y / 4, seed_value) - 0.5) * 0.07
-            img.set_pixel(x, y, base.lightened(n))
+            var streak := -0.10 if _noise_value(x / 18, 3, seed_value) > 0.86 and y > 70 else 0.0
+            var grime := -0.08 * clampf(float(y - 205) / 51.0, 0.0, 1.0)
+            img.set_pixel(x, y, base.lightened(n + streak + grime))
     # Window grid: dark glass, some warm lit windows, white frames.
     for row in 6:
         for col in 5:
@@ -217,12 +237,54 @@ func _make_facade_texture(base: Color, seed_value: int) -> Texture2D:
             for y in range(y0, y0 + 26):
                 for x in range(x0, x0 + 30):
                     var frame := x < x0 + 3 or x > x0 + 26 or y < y0 + 3 or y > y0 + 22 or x == x0 + 15
-                    var glass := Color(1.0, 0.72, 0.34) if lit else Color(0.10, 0.20, 0.30)
+                    var curtain := x < x0 + 9 or x > x0 + 20
+                    var reflection := clampf(1.0 - absf(float(x - x0) - float(y - y0) * 0.7) / 18.0, 0.0, 1.0) * 0.28
+                    var glass := Color(1.0, 0.72, 0.34) if lit else Color(0.10 + reflection, 0.20 + reflection, 0.30 + reflection)
+                    if curtain and not lit:
+                        glass = Color(0.72, 0.68, 0.60)
                     img.set_pixel(x, y, Color(0.92, 0.94, 0.95) if frame else glass)
     return ImageTexture.create_from_image(img)
 
-func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, emission: float = 0.0, tex: Texture2D = null, uv_scale: Vector3 = Vector3.ONE) -> StandardMaterial3D:
-    var key := "%s|%.2f|%.2f|%.2f|%s|%s" % [str(color), roughness, metallic, emission, str(tex), str(uv_scale)]
+func _height_value(x: int, y: int, seed_value: int) -> float:
+    return _noise_value(x, y, seed_value) * 0.62 + _noise_value(x / 6, y / 6, seed_value + 9) * 0.38
+
+func _make_normal_texture(seed_value: int, strength: float) -> Texture2D:
+    var size := 128
+    var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+    for y in size:
+        for x in size:
+            var dx := (_height_value((x + 1) % size, y, seed_value) - _height_value((x - 1 + size) % size, y, seed_value)) * strength
+            var dy := (_height_value(x, (y + 1) % size, seed_value) - _height_value(x, (y - 1 + size) % size, seed_value)) * strength
+            var normal := Vector3(-dx, -dy, 1.0).normalized()
+            img.set_pixel(x, y, Color(normal.x * 0.5 + 0.5, normal.y * 0.5 + 0.5, normal.z * 0.5 + 0.5))
+    return ImageTexture.create_from_image(img)
+
+func _make_roughness_texture(seed_value: int, low: float, high: float) -> Texture2D:
+    var size := 128
+    var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+    for y in size:
+        for x in size:
+            var v := lerpf(low, high, _height_value(x, y, seed_value))
+            img.set_pixel(x, y, Color(v, v, v))
+    return ImageTexture.create_from_image(img)
+
+func _make_facade_normal_texture() -> Texture2D:
+    var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
+    for y in 256:
+        for x in 256:
+            img.set_pixel(x, y, Color(0.5, 0.5, 1.0))
+    for row in 6:
+        for col in 5:
+            var x0 := 18 + col * 48
+            var y0 := 18 + row * 40
+            for y in range(y0, y0 + 26):
+                for x in range(x0, x0 + 30):
+                    var edge := x < x0 + 4 or x > x0 + 25 or y < y0 + 4 or y > y0 + 21
+                    img.set_pixel(x, y, Color(0.62, 0.62, 0.92) if edge else Color(0.5, 0.5, 0.82))
+    return ImageTexture.create_from_image(img)
+
+func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, emission: float = 0.0, tex: Texture2D = null, uv_scale: Vector3 = Vector3.ONE, normal_tex: Texture2D = null, rough_tex: Texture2D = null) -> StandardMaterial3D:
+    var key := "%s|%.2f|%.2f|%.2f|%s|%s|%s|%s" % [str(color), roughness, metallic, emission, str(tex), str(uv_scale), str(normal_tex), str(rough_tex)]
     if _mat_cache.has(key):
         return _mat_cache[key]
     var m := StandardMaterial3D.new()
@@ -233,6 +295,12 @@ func mat(color: Color, roughness: float = 0.85, metallic: float = 0.0, emission:
         m.albedo_texture = tex
         m.set("texture_repeat", 1) # TextureRepeat enabled
         m.uv1_scale = uv_scale
+    if normal_tex != null:
+        m.normal_enabled = true
+        m.normal_texture = normal_tex
+        m.normal_scale = 0.85
+    if rough_tex != null:
+        m.roughness_texture = rough_tex
     if color.a < 0.999:
         m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     if emission > 0.0:
@@ -310,6 +378,8 @@ func add_label(parent: Node, text: String, pos: Vector3, font_size: int, color: 
     label.position = pos
     label.rotation.y = rot_y
     label.no_depth_test = false
+    label.visibility_range_end = 185.0
+    label.visibility_range_end_margin = 25.0
     parent.add_child(label)
     return label
 
@@ -321,6 +391,98 @@ func add_sign(parent: Node, text: String, pos: Vector3, width: float, bg: Color,
     add_box(pivot, Vector3.ZERO, Vector3(width, height, 0.22), mat(bg, 0.55, 0.05), Vector3.ZERO, false, "SignBoard")
     add_label(pivot, text, Vector3(0, 0, 0.16), 72, fg, 0.0, 0.011)
     return pivot
+
+
+# Instanced architectural detail: thousands of windows, frames, balconies and
+# cornices in a handful of draw calls, which is essential on Galaxy A07.
+func add_mm_box(pos: Vector3, size: Vector3, material: Material, key: String, rot_y: float = 0.0) -> void:
+    if not _mm_transforms.has(key):
+        _mm_transforms[key] = []
+        _mm_materials[key] = material
+    var basis := Basis(Vector3.UP, rot_y).scaled(size)
+    (_mm_transforms[key] as Array).append(Transform3D(basis, pos))
+
+func _register_stream(node: Node3D, distance: float) -> void:
+    _stream_nodes.append({"node": node, "pos": node.global_position, "distance": distance})
+
+func _update_streaming(delta: float) -> void:
+    _stream_timer -= delta
+    if _stream_timer > 0.0:
+        return
+    _stream_timer = 0.45
+    var actor := _actor_position()
+    var bonus := 35.0 if quality_index >= 3 else (15.0 if quality_index == 2 else 0.0)
+    for entry in _stream_nodes:
+        var node := entry["node"] as Node3D
+        if is_instance_valid(node):
+            node.visible = actor.distance_to(entry["pos"]) < float(entry["distance"]) + bonus
+
+func _finalize_multimeshes() -> void:
+    for key in _mm_transforms.keys():
+        var transforms: Array = _mm_transforms[key]
+        if transforms.is_empty():
+            continue
+        var mesh := BoxMesh.new()
+        mesh.size = Vector3.ONE
+        mesh.material = _mm_materials[key]
+        var mm := MultiMesh.new()
+        mm.transform_format = MultiMesh.TRANSFORM_3D
+        mm.mesh = mesh
+        mm.instance_count = transforms.size()
+        for i in transforms.size():
+            mm.set_instance_transform(i, transforms[i])
+        var instance := MultiMeshInstance3D.new()
+        instance.name = "Instanced_" + str(key)
+        instance.multimesh = mm
+        instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if str(key).contains("glass") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        add_child(instance)
+    _mm_transforms.clear()
+    _mm_materials.clear()
+
+func add_wedge(parent: Node, pos: Vector3, size: Vector3, material: Material, rot: Vector3 = Vector3.ZERO, node_name: String = "Wedge") -> MeshInstance3D:
+    # Triangular prism: high edge at +Z, sloping down to -Z. Used for bonnets,
+    # roofs and canopies so vehicles/buildings are not plain cubes.
+    var x := size.x * 0.5
+    var y := size.y * 0.5
+    var z := size.z * 0.5
+    var a := Vector3(-x, -y, -z)
+    var b := Vector3(x, -y, -z)
+    var c := Vector3(x, -y, z)
+    var d := Vector3(-x, -y, z)
+    var e := Vector3(-x, y, z)
+    var f := Vector3(x, y, z)
+    var tris := [a, b, c, a, c, d, d, c, f, d, f, e, a, d, e, a, e, b, b, e, f, b, f, c, a, e, d]
+    # The last triangle is intentionally omitted by the loop below if invalid;
+    # build explicit faces instead for correct normals.
+    tris = [a, c, b, a, d, c, d, f, c, d, e, f, a, b, f, a, f, e, a, e, d, b, c, f]
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for v in tris:
+        st.set_uv(Vector2((v.x + x) / maxf(size.x, 0.001), (v.z + z) / maxf(size.z, 0.001)))
+        st.add_vertex(v)
+    st.generate_normals()
+    var mesh_instance := MeshInstance3D.new()
+    mesh_instance.name = node_name
+    mesh_instance.mesh = st.commit()
+    mesh_instance.material_override = material
+    mesh_instance.position = pos
+    mesh_instance.rotation = rot
+    parent.add_child(mesh_instance)
+    return mesh_instance
+
+func add_torus(parent: Node, pos: Vector3, inner_radius: float, outer_radius: float, material: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+    var mesh_instance := MeshInstance3D.new()
+    var torus := TorusMesh.new()
+    torus.inner_radius = inner_radius
+    torus.outer_radius = outer_radius
+    torus.rings = 20
+    torus.ring_segments = 8
+    torus.material = material
+    mesh_instance.mesh = torus
+    mesh_instance.position = pos
+    mesh_instance.rotation = rot
+    parent.add_child(mesh_instance)
+    return mesh_instance
 
 # ---------------------------------------------------------------- environment
 func _build_environment() -> void:
@@ -350,8 +512,8 @@ func _build_environment() -> void:
     environment.fog_density = 0.0022
     environment.adjustment_enabled = true
     environment.adjustment_brightness = 1.03
-    environment.adjustment_contrast = 1.06
-    environment.adjustment_saturation = 1.10
+    environment.adjustment_contrast = 1.10
+    environment.adjustment_saturation = 1.13
     world_env.environment = environment
     add_child(world_env)
 
@@ -408,6 +570,8 @@ func _build_city() -> void:
     headlight_material = mat(Color(1.0, 0.94, 0.72), 0.25, 0.1, 0.7)
     taillight_material = mat(Color(0.85, 0.08, 0.08), 0.3, 0.1, 0.8)
     water_material = mat(Color(0.08, 0.42, 0.68, 0.88), 0.14, 0.35, 0.08)
+    _puddle_material = mat(Color(0.35, 0.55, 0.72, 0.20), 0.05, 0.65, 0.12)
+    _wet_streak_material = mat(Color(1.0, 0.78, 0.42, 0.05), 0.08, 0.35, 0.55)
 
     # Ground and distant Lalmai-style green hills.
     add_box(self, Vector3(0, -0.35, 0), Vector3(300, 0.7, 300), mat(Color(0.42, 0.62, 0.38), 1.0, 0.0, 0.0, _grass_tex, Vector3(48, 48, 1)), Vector3.ZERO, true, "Ground")
@@ -424,14 +588,16 @@ func _build_city() -> void:
     _build_tomchom_bridge()
     _build_street_furniture()
     _build_distant_skyline()
+    _finalize_multimeshes()
 
 func _build_roads() -> void:
-    var asphalt := mat(Color(0.72, 0.72, 0.74), 0.94, 0.0, 0.0, _asphalt_tex, Vector3(3, 42, 1))
-    var asphalt_h := mat(Color(0.72, 0.72, 0.74), 0.94, 0.0, 0.0, _asphalt_tex, Vector3(42, 3, 1))
-    var sidewalk := mat(Color(0.95, 0.95, 0.92), 0.95, 0.0, 0.0, _concrete_tex, Vector3(2, 42, 1))
-    var sidewalk_h := mat(Color(0.95, 0.95, 0.92), 0.95, 0.0, 0.0, _concrete_tex, Vector3(42, 2, 1))
+    var asphalt := mat(Color(0.72, 0.72, 0.74), 0.94, 0.0, 0.0, _asphalt_tex, Vector3(3, 42, 1), _asphalt_normal, _asphalt_rough)
+    var asphalt_h := mat(Color(0.72, 0.72, 0.74), 0.94, 0.0, 0.0, _asphalt_tex, Vector3(42, 3, 1), _asphalt_normal, _asphalt_rough)
+    var sidewalk := mat(Color(0.95, 0.95, 0.92), 0.95, 0.0, 0.0, _concrete_tex, Vector3(2, 42, 1), _concrete_normal)
+    var sidewalk_h := mat(Color(0.95, 0.95, 0.92), 0.95, 0.0, 0.0, _concrete_tex, Vector3(42, 2, 1), _concrete_normal)
     var line_white := mat(Color(0.94, 0.95, 0.96), 0.65)
     var line_yellow := mat(Color(0.98, 0.76, 0.16), 0.65)
+    _asphalt_materials = [asphalt, asphalt_h]
 
     for rp in ROAD_POS:
         var p := float(rp)
@@ -454,6 +620,24 @@ func _build_roads() -> void:
         add_box(self, Vector3(0, 0.115, p - 5.7), Vector3(CITY_HALF * 2.0, 0.025, 0.22), line_white)
         add_box(self, Vector3(0, 0.115, p + 5.7), Vector3(CITY_HALF * 2.0, 0.025, 0.22), line_white)
 
+    # Reflective puddles: subtle in dry weather, mirror-like in rain.
+    for i in 90:
+        var vertical := i % 2 == 0
+        var road := float(ROAD_POS[rng.randi_range(0, ROAD_POS.size() - 1)])
+        var along := rng.randf_range(-128.0, 128.0)
+        var lane := rng.randf_range(-4.4, 4.4)
+        var puddle_pos := Vector3(road + lane, 0.145, along) if vertical else Vector3(along, 0.155, road + lane)
+        var puddle := add_cylinder(self, puddle_pos, rng.randf_range(0.8, 1.9), 0.018, _puddle_material, Vector3.ZERO, 18)
+        puddle.scale.z = rng.randf_range(0.45, 0.8)
+        puddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Drainage grates and manhole covers along the kerbs.
+    for rp in ROAD_POS:
+        var p := float(rp)
+        var dd := -120.0
+        while dd <= 120.0:
+            add_box(self, Vector3(p - 5.95, 0.14, dd), Vector3(0.75, 0.035, 1.15), mat(Color(0.16, 0.17, 0.18), 0.55, 0.65))
+            add_cylinder(self, Vector3(dd + 9.0, 0.145, p + 3.4), 0.48, 0.035, mat(Color(0.22, 0.23, 0.25), 0.5, 0.7), Vector3.ZERO, 18)
+            dd += 30.0
     # Zebra crossings at every junction.
     for x in ROAD_POS:
         for z in ROAD_POS:
@@ -489,22 +673,108 @@ func _build_blocks() -> void:
                 var sign_text: String = shop_names[rng.randi_range(0, shop_names.size() - 1)] if rng.randf() < 0.62 else ""
                 _add_building(pos, w, d, h, sign_text, shop_colors[rng.randi_range(0, shop_colors.size() - 1)])
 
+func face_balcony_allowed(col_i: int, floor_i: int) -> bool:
+    return (col_i + floor_i) % 2 == 0
+
 func _add_building(pos: Vector3, w: float, d: float, h: float, sign_text: String, sign_color: Color) -> void:
     building_count += 1
     var facade: StandardMaterial3D = _facade_materials[rng.randi_range(0, _facade_materials.size() - 1)].duplicate()
     facade.uv1_scale = Vector3(maxf(1.0, w / 15.0), maxf(1.0, h / 18.0), 1.0)
     add_box(self, pos + Vector3(0, h * 0.5, 0), Vector3(w, h, d), facade, Vector3.ZERO, true, "Building")
+    var occluder := OccluderInstance3D.new()
+    var box_occluder := BoxOccluder3D.new()
+    box_occluder.size = Vector3(w, h, d)
+    occluder.occluder = box_occluder
+    occluder.position = pos + Vector3(0, h * 0.5, 0)
+    add_child(occluder)
+    # --- Photorealistic upgrade: physical architectural detail, instanced ---
+    var frame_mat := mat(Color(0.90, 0.91, 0.90), 0.58, 0.08)
+    var glass_mat := mat(Color(0.10, 0.24, 0.36), 0.08, 0.72, 0.10)
+    var lit_glass_mat := mat(Color(1.0, 0.72, 0.36), 0.22, 0.15, 0.85)
+    var concrete_mat := mat(Color(0.78, 0.78, 0.74), 0.88, 0.02, 0.0, _concrete_tex, Vector3(3, 1, 1), _concrete_normal)
+    var dark_metal := mat(Color(0.16, 0.18, 0.20), 0.42, 0.72)
+    var floors := clampi(int(h / 3.05), 3, 11)
+    var cols := clampi(int(w / 2.65), 3, 8)
+    var side_cols := clampi(int(d / 2.65), 3, 6)
+    # Contact-shadow / ambient-occlusion skirt at the base.
+    var ao := add_box(self, pos + Vector3(0, 0.17, 0), Vector3(w + 1.5, 0.035, d + 1.5), mat(Color(0, 0, 0, 0.26), 1.0), Vector3.ZERO, false, "BuildingAO")
+    ao.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Podium and entrance steps.
+    add_box(self, pos + Vector3(0, 0.42, 0), Vector3(w + 0.45, 0.84, d + 0.45), mat(Color(0.52, 0.50, 0.46), 0.9, 0.02, 0.0, _brick_tex, Vector3(5, 1, 1), _concrete_normal), Vector3.ZERO, false, "Podium")
+    for step_i in 3:
+        add_box(self, pos + Vector3(0, 0.14 + step_i * 0.16, d * 0.5 + 1.05 - step_i * 0.32), Vector3(3.6 - step_i * 0.5, 0.16, 0.62), concrete_mat)
+    # Recessed entrance with canopy and columns.
+    add_box(self, pos + Vector3(0, 1.65, d * 0.5 + 0.06), Vector3(2.5, 3.3, 0.16), mat(Color(0.06, 0.10, 0.14), 0.16, 0.45), Vector3.ZERO, false, "EntranceGlass")
+    add_wedge(self, pos + Vector3(0, 3.55, d * 0.5 + 0.72), Vector3(4.4, 0.42, 1.65), concrete_mat, Vector3.ZERO, "EntranceCanopy")
+    for sx in [-1.95, 1.95]:
+        add_cylinder(self, pos + Vector3(sx, 1.75, d * 0.5 + 1.28), 0.14, 3.5, concrete_mat, Vector3.ZERO, 12)
+    # Floor cornices wrapping the tower.
+    for floor_i in range(1, floors + 1):
+        var y := float(floor_i) * h / float(floors)
+        add_mm_box(pos + Vector3(0, y, d * 0.5 + 0.10), Vector3(w + 0.28, 0.20, 0.24), concrete_mat, "cornice")
+        add_mm_box(pos + Vector3(0, y, -d * 0.5 - 0.10), Vector3(w + 0.28, 0.20, 0.24), concrete_mat, "cornice")
+        add_mm_box(pos + Vector3(w * 0.5 + 0.10, y, 0), Vector3(0.24, 0.20, d + 0.28), concrete_mat, "cornice")
+        add_mm_box(pos + Vector3(-w * 0.5 - 0.10, y, 0), Vector3(0.24, 0.20, d + 0.28), concrete_mat, "cornice")
+    # Physical windows, frames, balconies, railings and AC units.
+    for floor_i in range(1, floors):
+        var y := (float(floor_i) + 0.52) * h / float(floors)
+        for col_i in cols:
+            var x := -w * 0.5 + (float(col_i) + 0.5) * w / float(cols)
+            for face in [1.0, -1.0]:
+                var z: float = float(face) * (d * 0.5 + 0.055)
+                add_mm_box(pos + Vector3(x, y, z), Vector3(1.34, 1.66, 0.10), frame_mat, "window_frame")
+                var use_lit := rng.randf() < 0.16
+                add_mm_box(pos + Vector3(x, y, z + float(face) * 0.035), Vector3(1.14, 1.46, 0.10), lit_glass_mat if use_lit else glass_mat, "window_glass_lit" if use_lit else "window_glass")
+                add_mm_box(pos + Vector3(x, y, z + float(face) * 0.095), Vector3(0.07, 1.46, 0.045), frame_mat, "window_frame")
+                add_mm_box(pos + Vector3(x, y - 0.92, z + float(face) * 0.10), Vector3(1.52, 0.13, 0.30), concrete_mat, "cornice")
+            if face_balcony_allowed(col_i, floor_i):
+                var bz := d * 0.5 + 0.52
+                add_mm_box(pos + Vector3(x, y - 1.02, bz), Vector3(2.05, 0.16, 1.05), concrete_mat, "balcony")
+                add_mm_box(pos + Vector3(x, y - 0.48, bz + 0.50), Vector3(2.05, 0.09, 0.07), dark_metal, "railing")
+                add_mm_box(pos + Vector3(x, y - 0.78, bz + 0.50), Vector3(2.05, 0.06, 0.05), dark_metal, "railing")
+                for rail_x in [-0.95, -0.48, 0.0, 0.48, 0.95]:
+                    add_mm_box(pos + Vector3(x + rail_x, y - 0.72, bz + 0.50), Vector3(0.045, 0.62, 0.045), dark_metal, "railing")
+                add_mm_box(pos + Vector3(x - 1.0, y - 0.72, bz), Vector3(0.05, 0.62, 1.0), dark_metal, "railing")
+                add_mm_box(pos + Vector3(x + 1.0, y - 0.72, bz), Vector3(0.05, 0.62, 1.0), dark_metal, "railing")
+            if rng.randf() < 0.20:
+                add_mm_box(pos + Vector3(x + 0.92, y - 0.55, d * 0.5 + 0.28), Vector3(0.82, 0.62, 0.42), mat(Color(0.80, 0.82, 0.84), 0.5, 0.35), "ac_unit")
+        for col_i in side_cols:
+            var z := -d * 0.5 + (float(col_i) + 0.5) * d / float(side_cols)
+            for face in [1.0, -1.0]:
+                var x: float = float(face) * (w * 0.5 + 0.055)
+                add_mm_box(pos + Vector3(x, y, z), Vector3(0.10, 1.66, 1.34), frame_mat, "window_frame")
+                add_mm_box(pos + Vector3(x + float(face) * 0.035, y, z), Vector3(0.10, 1.46, 1.14), glass_mat, "window_glass")
     # Roof slab, parapet, water tank and AC boxes.
     add_box(self, pos + Vector3(0, h + 0.18, 0), Vector3(w + 0.5, 0.36, d + 0.5), mat(Color(0.32, 0.33, 0.34), 0.95), Vector3.ZERO, false, "Roof")
     add_cylinder(self, pos + Vector3(-w * 0.28, h + 1.05, -d * 0.25), 1.05, 1.5, mat(Color(0.08, 0.08, 0.09), 0.75), Vector3.ZERO, 14)
+    for parapet in [Vector3(0, h + 0.72, d * 0.5), Vector3(0, h + 0.72, -d * 0.5)]:
+        add_box(self, pos + parapet, Vector3(w + 0.4, 0.75, 0.28), concrete_mat)
+    for parapet in [Vector3(w * 0.5, h + 0.72, 0), Vector3(-w * 0.5, h + 0.72, 0)]:
+        add_box(self, pos + parapet, Vector3(0.28, 0.75, d + 0.4), concrete_mat)
+    add_cylinder(self, pos + Vector3(w * 0.42, h * 0.5, d * 0.5 + 0.22), 0.09, h, mat(Color(0.55, 0.57, 0.60), 0.45, 0.65), Vector3.ZERO, 8)
+    if rng.randf() < 0.5:
+        for px in [-1.6, 1.6]:
+            add_box(self, pos + Vector3(px, h + 1.25, -d * 0.18), Vector3(0.18, 1.8, 0.18), mat(Color(0.42, 0.30, 0.18), 0.9))
+        add_box(self, pos + Vector3(0, h + 2.22, -d * 0.18), Vector3(4.2, 0.16, 2.6), mat(Color(0.50, 0.36, 0.20), 0.9), Vector3(deg_to_rad(-6), 0, 0))
     add_box(self, pos + Vector3(w * 0.27, h + 0.75, d * 0.22), Vector3(1.7, 0.8, 0.9), mat(Color(0.78, 0.80, 0.82), 0.55, 0.35))
     if rng.randf() < 0.45:
         add_cylinder(self, pos + Vector3(w * 0.34, h + 2.2, -d * 0.34), 0.05, 4.0, mat(Color(0.25, 0.27, 0.30), 0.45, 0.7), Vector3.ZERO, 6)
         add_sphere(self, pos + Vector3(w * 0.34, h + 4.25, -d * 0.34), 0.16, mat(Color(1, 0.12, 0.12), 0.3, 0.0, 1.6))
     # Ground-floor shopfront on the south face.
     if sign_text != "":
-        add_box(self, pos + Vector3(0, 1.55, d * 0.5 + 0.10), Vector3(w * 0.78, 3.1, 0.18), mat(Color(0.10, 0.22, 0.30), 0.22, 0.25), Vector3.ZERO, false, "ShopGlass")
+        add_box(self, pos + Vector3(0, 1.55, d * 0.5 + 0.10), Vector3(w * 0.78, 3.1, 0.18), mat(Color(0.35, 0.55, 0.68, 0.42), 0.08, 0.55), Vector3.ZERO, false, "ShopGlass")
         add_box(self, pos + Vector3(0, 3.35, d * 0.5 + 0.85), Vector3(w * 0.86, 0.16, 1.8), mat(sign_color, 0.8), Vector3(deg_to_rad(-10), 0, 0), false, "Awning")
+        for mullion_i in range(-3, 4):
+            add_mm_box(pos + Vector3(float(mullion_i) * w * 0.11, 1.55, d * 0.5 + 0.22), Vector3(0.09, 3.1, 0.08), dark_metal, "railing")
+        add_box(self, pos + Vector3(0, 2.82, d * 0.5 + 0.24), Vector3(w * 0.74, 0.16, 0.06), mat(Color(1.0, 0.82, 0.48), 0.3, 0.0, 1.5), Vector3.ZERO, false, "ShopLight")
+        # Simple lit interior: shelves, counter and colourful stock.
+        add_box(self, pos + Vector3(0, 1.55, d * 0.5 - 1.35), Vector3(w * 0.72, 3.1, 0.18), mat(Color(0.92, 0.86, 0.72), 0.9), Vector3.ZERO, false, "ShopInteriorWall")
+        add_box(self, pos + Vector3(0, 0.72, d * 0.5 - 0.55), Vector3(w * 0.62, 1.05, 0.65), mat(Color(0.42, 0.28, 0.16), 0.82), Vector3.ZERO, false, "ShopCounter")
+        for shelf_i in 3:
+            add_mm_box(pos + Vector3(0, 1.05 + shelf_i * 0.72, d * 0.5 - 1.12), Vector3(w * 0.66, 0.09, 0.42), mat(Color(0.55, 0.38, 0.22), 0.85), "shop_shelf")
+            for goods_i in range(-4, 5):
+                var goods_colors := [Color(0.88, 0.22, 0.20), Color(0.16, 0.62, 0.34), Color(0.96, 0.72, 0.16), Color(0.18, 0.44, 0.82), Color(0.62, 0.28, 0.72)]
+                add_mm_box(pos + Vector3(float(goods_i) * w * 0.072, 1.32 + shelf_i * 0.72, d * 0.5 - 1.12), Vector3(0.34, 0.46, 0.30), mat(goods_colors[(goods_i + shelf_i + 9) % goods_colors.size()], 0.72), "shop_goods_%d" % ((goods_i + shelf_i + 9) % goods_colors.size()))
         add_sign(self, sign_text, pos + Vector3(0, 4.35, d * 0.5 + 0.28), minf(w * 0.9, 11.0), sign_color, Color.WHITE, 0.0, 1.15)
 
 func _build_kandirpar() -> void:
@@ -668,6 +938,12 @@ func _add_lamp(pos: Vector3) -> void:
     add_cylinder(pivot, Vector3(0, 2.7, 0), 0.09, 5.4, pole, Vector3.ZERO, 8)
     add_box(pivot, Vector3(0.75, 5.35, 0), Vector3(1.6, 0.12, 0.12), pole)
     add_box(pivot, Vector3(1.45, 5.28, 0), Vector3(0.72, 0.16, 0.34), lamp_material, Vector3.ZERO, false, "LampHead")
+    var streak := add_box(pivot, Vector3(1.45, 0.16, 0), Vector3(0.85, 0.018, 5.8), _wet_streak_material, Vector3.ZERO, false, "WetLightStreak")
+    streak.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    var cone := add_cylinder(pivot, Vector3(1.45, 2.65, 0), 1.65, 5.1, mat(Color(1.0, 0.82, 0.48, 0.045), 1.0, 0.0, 0.35), Vector3.ZERO, 16, 0.28)
+    cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    cone.visibility_range_end = 145.0
+    _register_stream(pivot, 175.0)
 
 func _add_tree(pos: Vector3, scale_value: float = 1.0) -> void:
     tree_count += 1
@@ -683,6 +959,14 @@ func _add_tree(pos: Vector3, scale_value: float = 1.0) -> void:
     add_sphere(pivot, Vector3(-1.05, 3.45, 0.35), 1.25, leaf)
     add_sphere(pivot, Vector3(1.05, 3.55, -0.30), 1.30, leaf)
     add_sphere(pivot, Vector3(0.15, 5.15, 0.1), 1.15, leaf)
+    for branch_i in range(-2, 3):
+        add_cylinder(pivot, Vector3(float(branch_i) * 0.42, 3.05, float(branch_i % 2) * 0.28), 0.075, 1.65, mat(Color(0.32, 0.21, 0.12), 0.95), Vector3(deg_to_rad(float(branch_i) * 7.0), 0, deg_to_rad(float(branch_i) * 24.0)), 6, 0.035)
+        add_sphere(pivot, Vector3(float(branch_i) * 0.72, 4.35 + absf(float(branch_i)) * 0.12, float(branch_i % 2) * 0.55 - 0.25), 0.72, leaf)
+    for child in pivot.get_children():
+        if child is GeometryInstance3D:
+            (child as GeometryInstance3D).visibility_range_end = 165.0
+            (child as GeometryInstance3D).visibility_range_end_margin = 30.0
+    _register_stream(pivot, 180.0)
 
 func _build_distant_skyline() -> void:
     # Cheap silhouette towers outside the playable city for depth.
@@ -692,7 +976,9 @@ func _build_distant_skyline() -> void:
         var h := rng.randf_range(18.0, 52.0)
         var pos := Vector3(cos(a) * r, h * 0.5, sin(a) * r)
         var facade: StandardMaterial3D = _facade_materials[i % _facade_materials.size()]
-        add_box(self, pos, Vector3(rng.randf_range(14, 24), h, rng.randf_range(14, 24)), facade, Vector3(0, -a, 0), false, "Skyline")
+        var tower := add_box(self, pos, Vector3(rng.randf_range(14, 24), h, rng.randf_range(14, 24)), facade, Vector3(0, -a, 0), false, "Skyline")
+        tower.get_child(0).visibility_range_begin = 95.0
+        tower.get_child(0).visibility_range_end = 460.0
 
 # ---------------------------------------------------------------- characters
 func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color, female: bool = false) -> Dictionary:
@@ -710,6 +996,12 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
     add_box(root, Vector3(0, 0.82, 0), Vector3(0.60, 0.13, 0.36), mat(Color(0.12, 0.10, 0.09), 0.75))
     add_box(root, Vector3(0, 1.20, 0.28), Vector3(0.46, 0.62, 0.22), mat(Color(0.14, 0.20, 0.28), 0.88), Vector3.ZERO, false, "Backpack")
     add_box(root, Vector3(0, 1.20, 0.405), Vector3(0.34, 0.42, 0.03), mat(Color(0.96, 0.62, 0.12), 0.8))
+    add_box(root, Vector3(0, 1.20, -0.205), Vector3(0.045, 0.68, 0.025), mat(Color(0.08, 0.08, 0.10), 0.55, 0.35)) # zipper
+    add_box(root, Vector3(-0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
+    add_box(root, Vector3(0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
+    add_box(root, Vector3(0, 0.82, -0.195), Vector3(0.16, 0.10, 0.035), mat(Color(0.82, 0.84, 0.86), 0.28, 0.85)) # belt buckle
+    add_cylinder(root, Vector3(0, 1.58, 0), 0.11, 0.22, skin_mat, Vector3.ZERO, 10) # neck
+    add_box(root, Vector3(0, 1.53, -0.13), Vector3(0.42, 0.12, 0.18), mat(shirt.darkened(0.20), 0.85), Vector3(deg_to_rad(12), 0, 0)) # collar
 
     # Head, hair, eyes, nose and optional long hair / earrings.
     add_sphere(root, Vector3(0, 1.82, 0), 0.255, skin_mat, Vector3(0.92, 1.08, 0.96))
@@ -723,6 +1015,12 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
     add_sphere(root, Vector3(0.085, 1.84, -0.235), 0.028, mat(Color(0.04, 0.03, 0.03), 0.35))
     add_box(root, Vector3(0, 1.74, -0.255), Vector3(0.055, 0.11, 0.045), skin_mat)
     add_box(root, Vector3(0, 1.62, -0.235), Vector3(0.16, 0.025, 0.025), mat(Color(0.48, 0.20, 0.18), 0.7))
+    add_sphere(root, Vector3(-0.245, 1.82, 0), 0.065, skin_mat, Vector3(0.45, 0.8, 0.65)) # ears
+    add_sphere(root, Vector3(0.245, 1.82, 0), 0.065, skin_mat, Vector3(0.45, 0.8, 0.65))
+    add_box(root, Vector3(-0.09, 1.92, -0.235), Vector3(0.11, 0.025, 0.025), hair_mat, Vector3(0, 0, deg_to_rad(-7)))
+    add_box(root, Vector3(0.09, 1.92, -0.235), Vector3(0.11, 0.025, 0.025), hair_mat, Vector3(0, 0, deg_to_rad(7)))
+    for hair_i in range(-2, 3):
+        add_box(root, Vector3(float(hair_i) * 0.085, 2.13, -0.08 + absf(float(hair_i)) * 0.025), Vector3(0.07, 0.16, 0.22), hair_mat, Vector3(deg_to_rad(-18), 0, float(hair_i) * 0.08))
 
     # Animated limb pivots. Meshes hang below each pivot.
     for side in [-1.0, 1.0]:
@@ -730,14 +1028,21 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
         var arm := Node3D.new()
         arm.position = Vector3(side * 0.37, 1.48, 0)
         root.add_child(arm)
-        add_box(arm, Vector3(0, -0.30, 0), Vector3(0.19, 0.62, 0.22), shirt_mat)
-        add_sphere(arm, Vector3(0, -0.68, 0), 0.105, skin_mat)
+        add_box(arm, Vector3(0, -0.24, 0), Vector3(0.20, 0.48, 0.23), shirt_mat)
+        add_sphere(arm, Vector3(0, -0.50, 0), 0.105, shirt_mat) # elbow
+        add_box(arm, Vector3(0, -0.66, -0.015), Vector3(0.16, 0.34, 0.18), skin_mat) # forearm
+        add_sphere(arm, Vector3(0, -0.88, -0.02), 0.105, skin_mat) # hand
+        if side < 0:
+            add_cylinder(arm, Vector3(0, -0.76, -0.02), 0.105, 0.07, mat(Color(0.08, 0.08, 0.10), 0.4, 0.5), Vector3.ZERO, 12) # watch
         parts["arm_" + key] = arm
         var leg := Node3D.new()
         leg.position = Vector3(side * 0.17, 0.82, 0)
         root.add_child(leg)
-        add_box(leg, Vector3(0, -0.36, 0), Vector3(0.23, 0.72, 0.26), pants_mat)
-        add_box(leg, Vector3(0, -0.78, -0.07), Vector3(0.24, 0.13, 0.42), shoe_mat)
+        add_box(leg, Vector3(0, -0.27, 0), Vector3(0.24, 0.54, 0.27), pants_mat) # thigh
+        add_sphere(leg, Vector3(0, -0.55, -0.02), 0.125, pants_mat) # knee
+        add_box(leg, Vector3(0, -0.68, 0), Vector3(0.20, 0.30, 0.22), pants_mat) # shin
+        add_box(leg, Vector3(0, -0.80, 0), Vector3(0.19, 0.08, 0.20), mat(Color(0.92, 0.92, 0.92), 0.85)) # sock
+        add_box(leg, Vector3(0, -0.82, -0.07), Vector3(0.24, 0.13, 0.42), shoe_mat)
         add_box(leg, Vector3(0, -0.705, -0.07), Vector3(0.25, 0.035, 0.43), mat(Color(0.94, 0.94, 0.94), 0.65))
         parts["leg_" + key] = leg
     return parts
@@ -779,6 +1084,8 @@ func _build_player() -> void:
     player_parts = _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false)
     player_visual = player_parts["root"]
     player.add_child(player_visual)
+    var p_shadow := add_cylinder(player, Vector3(0, 0.035, 0), 0.52, 0.018, mat(Color(0, 0, 0, 0.30), 1.0), Vector3.ZERO, 18)
+    p_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     player_heading = deg_to_rad(145)
     player.rotation.y = player_heading
 
@@ -789,6 +1096,8 @@ func _vehicle_size(kind: String) -> Vector3:
             return Vector3(0.75, 1.25, 2.25)
         "cng":
             return Vector3(1.55, 1.85, 2.85)
+        "rickshaw":
+            return Vector3(1.45, 1.95, 2.95)
         "bus":
             return Vector3(2.55, 3.05, 9.2)
         "truck":
@@ -804,6 +1113,9 @@ func _add_wheel(parent: Node, pos: Vector3, radius: float, width: float, steerab
     tire.name = "Tire"
     var hub := add_cylinder(pivot, Vector3(signf(pos.x) * (width * 0.52), 0, 0), radius * 0.48, 0.045, mat(Color(0.78, 0.80, 0.84), 0.28, 0.85), Vector3(0, 0, deg_to_rad(90)), 14)
     hub.name = "Hub"
+    for spoke_i in 3:
+        var spoke := add_box(pivot, Vector3(signf(pos.x) * (width * 0.55), 0, 0), Vector3(0.035, radius * 1.55, 0.055), mat(Color(0.72, 0.74, 0.78), 0.3, 0.85), Vector3(float(spoke_i) * PI / 3.0, 0, 0))
+        spoke.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     wheels.append(pivot)
     if steerable:
         steer_wheels.append(pivot)
@@ -825,6 +1137,12 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         add_sphere(root, Vector3(0, 1.02, -0.98), 0.17, headlight_material, Vector3(1.0, 0.82, 0.55))
         add_box(root, Vector3(0, 0.82, 0.92), Vector3(0.34, 0.14, 0.08), taillight_material)
         add_cylinder(root, Vector3(0.34, 0.42, 0.48), 0.09, 0.95, chrome, Vector3(deg_to_rad(90), 0, 0), 10)
+        for sx in [-0.42, 0.42]:
+            add_cylinder(root, Vector3(sx, 1.38, -0.72), 0.025, 0.34, chrome, Vector3(0, 0, deg_to_rad(28 * signf(sx))), 6)
+            add_box(root, Vector3(sx * 1.18, 1.52, -0.72), Vector3(0.20, 0.13, 0.045), black)
+            add_sphere(root, Vector3(sx * 0.72, 0.92, -0.98), 0.065, mat(Color(1.0, 0.58, 0.10), 0.3, 0.1, 0.9))
+        add_torus(root, Vector3(0, 0.42, -0.88), 0.34, 0.43, paint, Vector3(0, deg_to_rad(90), 0))
+        add_torus(root, Vector3(0, 0.42, 0.88), 0.34, 0.43, black, Vector3(0, deg_to_rad(90), 0))
         _add_wheel(root, Vector3(0, 0.36, -0.88), 0.36, 0.16, true, wheels, steer_wheels)
         _add_wheel(root, Vector3(0, 0.36, 0.88), 0.36, 0.18, false, wheels, steer_wheels)
         # Rider appears only while the player is driving the bike.
@@ -840,6 +1158,42 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         (rider_parts["leg_r"] as Node3D).rotation.x = 0.72
         return {"wheels": wheels, "steer_wheels": steer_wheels, "rider": rider}
 
+
+    if kind == "rickshaw":
+        var frame_mat := mat(Color(0.08, 0.48, 0.34), 0.38, 0.55)
+        var art_mat := mat(Color(0.92, 0.48, 0.08), 0.62, 0.08)
+        # Bicycle front: fork, handlebar, saddle, pedals and chain cover.
+        add_cylinder(root, Vector3(0, 0.82, -1.02), 0.045, 0.95, chrome, Vector3(deg_to_rad(22), 0, 0), 8)
+        add_cylinder(root, Vector3(0, 1.28, -0.88), 0.04, 0.72, chrome, Vector3(0, 0, deg_to_rad(90)), 8)
+        add_box(root, Vector3(0, 1.08, -0.42), Vector3(0.42, 0.12, 0.48), black)
+        add_cylinder(root, Vector3(0, 0.48, -0.30), 0.16, 0.08, chrome, Vector3(0, 0, deg_to_rad(90)), 16)
+        add_box(root, Vector3(-0.28, 0.34, -0.30), Vector3(0.28, 0.06, 0.18), black)
+        add_box(root, Vector3(0.28, 0.62, -0.30), Vector3(0.28, 0.06, 0.18), black)
+        add_box(root, Vector3(0, 0.62, 0.18), Vector3(0.16, 0.16, 1.15), frame_mat, Vector3(deg_to_rad(-8), 0, 0))
+        # Passenger bench, footrest, colourful back art and folding canopy.
+        add_box(root, Vector3(0, 0.78, 0.78), Vector3(1.34, 0.22, 0.72), mat(Color(0.62, 0.14, 0.18), 0.78), Vector3.ZERO, false, "RickshawBench")
+        add_box(root, Vector3(0, 1.18, 1.12), Vector3(1.34, 0.72, 0.16), art_mat, Vector3(deg_to_rad(8), 0, 0), false, "RickshawBack")
+        add_sign(root, "CUMILLA", Vector3(0, 1.20, 1.24), 1.18, Color(0.08, 0.42, 0.30), Color(1, 0.86, 0.35), 0.0, 0.42)
+        add_box(root, Vector3(0, 0.38, 0.42), Vector3(1.25, 0.10, 0.55), mat(Color(0.28, 0.20, 0.12), 0.9))
+        for sx in [-0.64, 0.64]:
+            add_cylinder(root, Vector3(sx, 1.42, 0.82), 0.035, 1.15, chrome, Vector3(deg_to_rad(-12), 0, 0), 6)
+        add_wedge(root, Vector3(0, 1.92, 0.82), Vector3(1.48, 0.55, 1.25), mat(Color(0.10, 0.36, 0.58), 0.86), Vector3(deg_to_rad(180), 0, 0), "RickshawCanopy")
+        add_sphere(root, Vector3(0, 0.96, -1.28), 0.14, headlight_material, Vector3(1.0, 0.85, 0.55))
+        _add_wheel(root, Vector3(0, 0.38, -1.08), 0.38, 0.09, true, wheels, steer_wheels)
+        _add_wheel(root, Vector3(-0.66, 0.40, 0.92), 0.40, 0.10, false, wheels, steer_wheels)
+        _add_wheel(root, Vector3(0.66, 0.40, 0.92), 0.40, 0.10, false, wheels, steer_wheels)
+        var rider_parts := _make_character(Color(0.08, 0.42, 0.72), Color(0.12, 0.14, 0.20), Color(0.62, 0.42, 0.28), Color(0.05, 0.04, 0.04), false)
+        var rider: Node3D = rider_parts["root"]
+        rider.position = Vector3(0, 0.62, -0.38)
+        rider.rotation.x = deg_to_rad(-8)
+        rider.visible = false
+        root.add_child(rider)
+        (rider_parts["arm_l"] as Node3D).rotation.x = -0.9
+        (rider_parts["arm_r"] as Node3D).rotation.x = -0.9
+        (rider_parts["leg_l"] as Node3D).rotation.x = 0.75
+        (rider_parts["leg_r"] as Node3D).rotation.x = 0.45
+        return {"wheels": wheels, "steer_wheels": steer_wheels, "rider": rider}
+
     if kind == "cng":
         var green := mat(Color(0.05, 0.55, 0.28), 0.42, 0.25)
         add_box(root, Vector3(0, 0.72, 0.10), Vector3(1.48, 0.95, 2.55), green, Vector3.ZERO, false, "CNGBody")
@@ -850,6 +1204,12 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         add_box(root, Vector3(-0.52, 0.72, 1.42), Vector3(0.28, 0.16, 0.07), taillight_material)
         add_box(root, Vector3(0.52, 0.72, 1.42), Vector3(0.28, 0.16, 0.07), taillight_material)
         add_sign(root, "CNG", Vector3(0, 1.92, 0.28), 1.15, Color(0.98, 0.78, 0.12), Color(0.05, 0.25, 0.12), 0.0, 0.42)
+        for sx in [-0.78, 0.78]:
+            add_box(root, Vector3(sx, 1.22, -0.72), Vector3(0.16, 0.22, 0.05), black) # mirrors
+            add_box(root, Vector3(sx * 0.92, 1.05, 0.42), Vector3(0.05, 0.78, 1.25), mat(Color(0.08, 0.10, 0.11, 0.72), 0.35, 0.1)) # side curtains
+        add_box(root, Vector3(0, 0.92, 0.72), Vector3(1.18, 0.42, 0.55), mat(Color(0.42, 0.24, 0.14), 0.85)) # passenger bench
+        add_torus(root, Vector3(-0.72, 0.42, 0.95), 0.34, 0.44, green, Vector3(0, deg_to_rad(90), 0))
+        add_torus(root, Vector3(0.72, 0.42, 0.95), 0.34, 0.44, green, Vector3(0, deg_to_rad(90), 0))
         _add_wheel(root, Vector3(0, 0.34, -1.02), 0.34, 0.20, true, wheels, steer_wheels)
         _add_wheel(root, Vector3(-0.72, 0.36, 0.95), 0.36, 0.22, false, wheels, steer_wheels)
         _add_wheel(root, Vector3(0.72, 0.36, 0.95), 0.36, 0.22, false, wheels, steer_wheels)
@@ -902,6 +1262,25 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         add_sign(root, "POLICE", Vector3(0.99, 0.92, 0), 2.5, Color(0.08, 0.24, 0.68), Color.WHITE, deg_to_rad(90), 0.62)
         add_box(root, Vector3(-0.42, 1.82, 0.22), Vector3(0.72, 0.24, 0.48), mat(Color(1, 0.10, 0.10), 0.25, 0.1, 2.2), Vector3.ZERO, false, "PoliceRed")
         add_box(root, Vector3(0.42, 1.82, 0.22), Vector3(0.72, 0.24, 0.48), mat(Color(0.10, 0.32, 1), 0.25, 0.1, 2.2), Vector3.ZERO, false, "PoliceBlue")
+    # Sculpted bonnet/boot, interior, arches, grille slats and exhaust.
+    add_wedge(root, Vector3(0, 0.88, -1.72), Vector3(1.72, 0.34, 1.25), paint, Vector3(deg_to_rad(180), 0, 0), "Bonnet")
+    add_wedge(root, Vector3(0, 0.92, 1.78), Vector3(1.72, 0.30, 1.05), paint, Vector3.ZERO, "Boot")
+    add_box(root, Vector3(0, 1.02, -0.72), Vector3(1.42, 0.28, 0.42), black) # dashboard
+    add_torus(root, Vector3(-0.38, 1.12, -0.48), 0.20, 0.25, black, Vector3(deg_to_rad(68), 0, 0)) # steering wheel
+    for seat_x in [-0.40, 0.40]:
+        add_box(root, Vector3(seat_x, 0.88, 0.12), Vector3(0.58, 0.22, 0.58), mat(Color(0.16, 0.15, 0.18), 0.92))
+        add_box(root, Vector3(seat_x, 1.18, 0.42), Vector3(0.58, 0.72, 0.16), mat(Color(0.16, 0.15, 0.18), 0.92), Vector3(deg_to_rad(10), 0, 0))
+    add_box(root, Vector3(0, 0.92, 0.92), Vector3(1.38, 0.55, 0.18), mat(Color(0.16, 0.15, 0.18), 0.92)) # rear bench
+    for arch_x in [-0.95, 0.95]:
+        for arch_z in [-1.48, 1.48]:
+            add_torus(root, Vector3(arch_x, 0.43, arch_z), 0.40, 0.50, black, Vector3(0, deg_to_rad(90), 0))
+    for slat_i in range(-2, 3):
+        add_box(root, Vector3(float(slat_i) * 0.17, 0.72, -2.43), Vector3(0.055, 0.26, 0.035), chrome)
+    for light_x in [-0.68, 0.68]:
+        add_sphere(root, Vector3(light_x - 0.11, 0.78, -2.45), 0.085, headlight_material, Vector3(1, 1, 0.45))
+        add_sphere(root, Vector3(light_x + 0.11, 0.78, -2.45), 0.085, headlight_material, Vector3(1, 1, 0.45))
+    add_cylinder(root, Vector3(0.62, 0.28, 2.48), 0.075, 0.34, chrome, Vector3(deg_to_rad(90), 0, 0), 12) # exhaust
+    add_label(root, "CUMILLA", Vector3(0, 0.62, 2.49), 42, Color(0.08, 0.12, 0.18), 0.0, 0.006)
     _add_wheel(root, Vector3(-0.88, 0.39, -1.48), 0.39, 0.28, true, wheels, steer_wheels)
     _add_wheel(root, Vector3(0.88, 0.39, -1.48), 0.39, 0.28, true, wheels, steer_wheels)
     _add_wheel(root, Vector3(-0.88, 0.39, 1.48), 0.39, 0.30, false, wheels, steer_wheels)
@@ -926,13 +1305,16 @@ func _create_vehicle(kind: String, pos: Vector3, heading: float, color: Color, t
     var visual := Node3D.new()
     body.add_child(visual)
     var built := _build_vehicle_visual(visual, kind, color, police)
+    var v_shadow := add_cylinder(visual, Vector3(0, 0.035, 0), 1.0, 0.018, mat(Color(0, 0, 0, 0.28), 1.0), Vector3.ZERO, 20)
+    v_shadow.scale = Vector3(size.x * 0.62, 1.0, size.z * 0.58)
+    v_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     # One real spotlight per vehicle is too costly; only police/current use is
     # simulated by emissive lamps plus a shared light added when driving.
     var data := {
         "node": body, "visual": visual, "kind": kind, "color": color,
         "heading": heading, "speed": 0.0, "steer": 0.0,
         "traffic": traffic, "police": police, "route": route, "wp": 0,
-        "cruise": rng.randf_range(7.5, 11.5) if kind != "bus" else rng.randf_range(6.0, 8.0),
+        "cruise": rng.randf_range(3.8, 5.2) if kind == "rickshaw" else (rng.randf_range(6.0, 8.0) if kind == "bus" else rng.randf_range(7.5, 11.5)),
         "wheels": built["wheels"], "steer_wheels": built["steer_wheels"],
         "rider": built["rider"], "stuck_timer": 0.0
     }
@@ -947,6 +1329,8 @@ func _spawn_parked_vehicles() -> void:
     _create_vehicle("bike", Vector3(-52, 0.15, 43.5), deg_to_rad(180), Color(0.95, 0.55, 0.08))
     _create_vehicle("car", Vector3(83.5, 0.15, 12), deg_to_rad(0), Color(0.10, 0.48, 0.62))
     _create_vehicle("cng", Vector3(-8, 0.15, 52), deg_to_rad(90), Color(0.05, 0.55, 0.28))
+    _create_vehicle("rickshaw", Vector3(20.5, 0.15, -6.5), deg_to_rad(90), Color(0.92, 0.48, 0.08))
+    _create_vehicle("rickshaw", Vector3(-44, 0.15, 52), deg_to_rad(-90), Color(0.08, 0.48, 0.34))
 
 func _traffic_route(block_center: Vector2) -> Array:
     # Left-hand traffic loop around one city block.
@@ -962,7 +1346,7 @@ func _traffic_route(block_center: Vector2) -> Array:
     ]
 
 func _spawn_traffic() -> void:
-    var kinds := ["car", "car", "cng", "bike", "car", "bus", "cng", "truck"]
+    var kinds := ["car", "rickshaw", "cng", "bike", "car", "bus", "cng", "truck", "rickshaw", "car"]
     var colors := [Color(0.86, 0.86, 0.88), Color(0.12, 0.32, 0.72), Color(0.78, 0.14, 0.14), Color(0.10, 0.10, 0.12), Color(0.92, 0.62, 0.10), Color(0.16, 0.58, 0.42), Color(0.55, 0.58, 0.62)]
     var blocks := [Vector2(-22.5, -22.5), Vector2(22.5, 22.5), Vector2(-67.5, -22.5), Vector2(67.5, -22.5), Vector2(-22.5, 67.5), Vector2(67.5, 67.5), Vector2(22.5, -67.5), Vector2(-67.5, 22.5)]
     for i in 18:
@@ -999,6 +1383,8 @@ func _spawn_pedestrians() -> void:
         root.position = pos + Vector3(0, 0.12, 0)
         root.scale = Vector3.ONE * rng.randf_range(0.94, 1.04)
         add_child(root)
+        var npc_shadow := add_cylinder(root, Vector3(0, 0.035, 0), 0.50, 0.018, mat(Color(0, 0, 0, 0.26), 1.0), Vector3.ZERO, 16)
+        npc_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         npcs.append({"node": root, "parts": parts, "route": route, "wp": (wp + 1) % 4, "speed": rng.randf_range(1.25, 2.05), "phase": rng.randf() * TAU, "heading": 0.0})
 
 # ---------------------------------------------------------------- HUD / menu
@@ -1125,7 +1511,7 @@ func _build_hud() -> void:
     quality_button = _make_button("Graphics: Medium", Vector2(190, 46))
     quality_button.add_theme_font_size_override("font_size", 16)
     _place(quality_button, 1, 0, 1, 0, Vector4(-392, 16, -202, 62))
-    quality_button.pressed.connect(func() -> void: _apply_quality((quality_index + 1) % 4))
+    quality_button.pressed.connect(func() -> void: _apply_quality((quality_index + 1) % 5))
     hud_layer.add_child(quality_button)
 
     weather_button = _make_button("Weather: Clear", Vector2(180, 46))
@@ -1164,7 +1550,7 @@ func _build_menu() -> void:
     vbox.add_child(play_center)
     var controls := _make_label("Left joystick: move / steer    Drag right side: camera\nENTER: car, bike or CNG    GAS / BRAKE while driving\nKeyboard: WASD, Shift run, Space jump, E enter/exit", 18, Color(0.78, 0.86, 0.94), HORIZONTAL_ALIGNMENT_CENTER)
     vbox.add_child(controls)
-    var note := _make_label("Phase 1 playable prototype • Optimized for Galaxy A07 • Medium graphics recommended", 16, Color(0.62, 0.74, 0.84), HORIZONTAL_ALIGNMENT_CENTER)
+    var note := _make_label("Phase 1 playable prototype • Infinix NOTE 50S 5G: High/Ultra • Galaxy A07: Medium", 16, Color(0.62, 0.74, 0.84), HORIZONTAL_ALIGNMENT_CENTER)
     vbox.add_child(note)
 
 func start_game() -> void:
@@ -1272,7 +1658,7 @@ func _load_save() -> void:
     var cfg := ConfigFile.new()
     if cfg.load(SAVE_PATH) == OK:
         money = int(cfg.get_value("player", "money", money))
-        quality_index = clampi(int(cfg.get_value("settings", "quality", 1)), 0, 3)
+        quality_index = clampi(int(cfg.get_value("settings", "quality", 2)), 0, 4)
         mission_index = clampi(int(cfg.get_value("story", "mission", 0)), 0, missions.size())
 
 func _save_game() -> void:
@@ -1283,7 +1669,7 @@ func _save_game() -> void:
     cfg.save(SAVE_PATH)
 
 func _apply_quality(index: int) -> void:
-    quality_index = clampi(index, 0, 3)
+    quality_index = clampi(index, 0, 4)
     var vp := get_viewport()
     match quality_index:
         0: # Low: Galaxy A07 safe mode
@@ -1312,7 +1698,7 @@ func _apply_quality(index: int) -> void:
             environment.fog_density = 0.0016
             rain.amount = 1100
             _set_actor_counts(18, 26)
-        3: # Ultra: stronger phones / PC
+        3: # Ultra: Infinix NOTE 50S 5G target
             vp.scaling_3d_scale = 1.0
             vp.msaa_3d = Viewport.MSAA_4X
             sun.shadow_enabled = true
@@ -1321,6 +1707,15 @@ func _apply_quality(index: int) -> void:
             environment.fog_density = 0.0011
             rain.amount = 1500
             _set_actor_counts(18, 26)
+        4: # Experimental Extreme: maximum detail, may drop FPS
+            vp.scaling_3d_scale = 1.0
+            vp.msaa_3d = Viewport.MSAA_4X
+            sun.shadow_enabled = true
+            sun.directional_shadow_max_distance = 340.0
+            environment.glow_enabled = true
+            environment.fog_density = 0.0008
+            rain.amount = 1900
+            _set_actor_counts(99, 99)
     if quality_button != null:
         quality_button.text = "Graphics: " + quality_names[quality_index]
     _save_game()
@@ -1343,6 +1738,18 @@ func _apply_weather() -> void:
     rain.emitting = weather == "Rain"
     if weather_button != null:
         weather_button.text = "Weather: " + weather
+    var wet := weather == "Rain"
+    for asphalt_mat in _asphalt_materials:
+        var am := asphalt_mat as StandardMaterial3D
+        am.roughness = 0.24 if wet else 0.94
+        am.metallic = 0.38 if wet else 0.0
+        am.albedo_color = Color(0.42, 0.44, 0.48) if wet else Color(0.72, 0.72, 0.74)
+    if _puddle_material != null:
+        _puddle_material.albedo_color.a = 0.72 if wet else 0.20
+        _puddle_material.roughness = 0.03 if wet else 0.12
+        _puddle_material.emission_energy_multiplier = 0.38 if wet else 0.12
+    if _wet_streak_material != null:
+        _wet_streak_material.albedo_color.a = 0.34 if wet else 0.05
     match weather:
         "Clear":
             environment.fog_density = 0.0016 if quality_index >= 2 else 0.0022
@@ -1375,6 +1782,8 @@ func _update_environment(delta: float) -> void:
     sky_material.sky_horizon_color = Color(0.05, 0.08, 0.16).lerp(Color(0.72, 0.84, 0.95), day_factor).lerp(Color(0.98, 0.55, 0.30), sunset_factor * 0.45)
     environment.fog_light_color = sky_material.sky_horizon_color
     lamp_material.emission_energy_multiplier = lerpf(2.4, 0.25, day_factor)
+    if _wet_streak_material != null:
+        _wet_streak_material.emission_energy_multiplier = lerpf(1.65, 0.28, day_factor) * (1.7 if weather == "Rain" else 0.65)
     headlight_material.emission_energy_multiplier = lerpf(2.6, 0.65, day_factor)
     taillight_material.emission_energy_multiplier = lerpf(2.4, 0.8, day_factor)
     if water_material != null:
@@ -1486,6 +1895,7 @@ func _physics_process(delta: float) -> void:
         _update_driving(delta)
     _update_traffic(delta)
     _update_pedestrians(delta)
+    _update_streaming(delta)
     _update_police(delta)
     _check_mission()
     _update_camera(delta)
@@ -1579,6 +1989,8 @@ func _vehicle_limits(kind: String) -> Vector3:
             return Vector3(31.0, 15.5, 1.65)
         "cng":
             return Vector3(18.5, 9.5, 1.45)
+        "rickshaw":
+            return Vector3(11.5, 5.8, 1.55)
         "bus":
             return Vector3(20.0, 7.5, 0.82)
         "truck":

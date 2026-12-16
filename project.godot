@@ -45,3 +45,4 @@ textures/canvas_textures/default_texture_filter=1
 anti_aliasing/quality/screen_space_aa=0
 lights_and_shadows/directional_shadow/size=2048
 lights_and_shadows/positional_shadow/atlas_size=1024
+occlusion_culling/use_occlusion_culling=true
