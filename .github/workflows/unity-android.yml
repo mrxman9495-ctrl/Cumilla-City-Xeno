@@ -1,0 +1,37 @@
+name: Build Unity Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [unity-rebuild]
+    paths:
+      - "UnityProject/**"
+      - ".github/workflows/unity-android.yml"
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build with Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: UnityProject
+          unityVersion: 6000.0.32f1
+          targetPlatform: Android
+          buildsPath: build
+          buildName: CumillaCity-XENO.apk
+          androidAppBundle: false
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CumillaCity-Unity-Android-APK
+          path: build/Android/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
