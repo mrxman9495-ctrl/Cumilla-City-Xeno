@@ -28,3 +28,4 @@ Set Build Profiles to Android, Landscape orientation, ARM64, IL2CPP, and a suita
 6. Profile memory, thermal load and frame time on the actual Android device.
 
 Do not use copyrighted GTA V models, maps, sounds or extracted game assets.
+\n## GitHub Actions APK build\n\nThe workflow is \`.github/workflows/unity-android.yml\`. Before it can build, add a valid Unity Personal license file as the repository Actions secret \`UNITY_LICENSE\` (Settings → Secrets and variables → Actions). The first APK has **not** been built or tested yet; the workflow will produce an artifact after license setup and a successful run.\n
