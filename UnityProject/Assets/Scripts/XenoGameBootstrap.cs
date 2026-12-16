@@ -66,6 +66,7 @@ public static class XenoGameBootstrap
         var camObject = new GameObject("XENO_ThirdPersonCamera");
         var cam = camObject.AddComponent<Camera>();
         cam.fieldOfView = 65f;
+        cam.tag = "MainCamera";
         camObject.AddComponent<AudioListener>();
         var follow = camObject.AddComponent<XenoCameraFollow>();
         follow.target = Object.FindFirstObjectByType<XenoPlayerController>().transform;
