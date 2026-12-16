@@ -1,7 +1,7 @@
 # CUMILLA CITY — Phase 1
 
 Original open-world Android game prototype inspired by Cumilla, Bangladesh.
-Built with **Godot 4.3**, optimized first for **Samsung Galaxy A07**.
+Built with **Godot 4.3**, optimized for **Infinix NOTE 50S 5G**, with Samsung Galaxy A07 as fallback.
 
 > This is a real editable Godot project, not a mockup or video. Phase 1 is
 > playable now. It is a stylized-realistic prototype: GTA V-level assets and
@@ -17,15 +17,15 @@ Built with **Godot 4.3**, optimized first for **Samsung Galaxy A07**.
 - Roads with sidewalks, lane markings, zebra crossings, traffic lights,
   street lamps, trees, market stalls, benches and a bus stop
 - Third-person player: walk, run, jump, smooth camera, animated limbs
-- Enter/exit and drive **cars, motorcycles and CNG auto-rickshaws**
+- Enter/exit and drive **cars, motorcycles, CNG auto-rickshaws and rickshaws**
 - AI traffic: cars, bikes, CNGs, buses and trucks using left-hand traffic
 - Animated pedestrian NPCs who step aside from the player/vehicle
 - Original story: Arif, Rafiq and a package across Cumilla
 - 3 missions, dialogue, money rewards, wanted stars and police chase/busted
 - Day/night cycle, street/headlight glow at night, Clear/Cloudy/Rain weather
 - Minimap with roads, lake, canal, mission, traffic and police
-- Graphics settings: **Low / Medium / High / Ultra**
-  (Medium is recommended for Galaxy A07)
+- Graphics settings: **Low / Medium / High / Ultra / Experimental Extreme**
+  (High/Ultra for Infinix NOTE 50S 5G, Medium for Galaxy A07)
 - Save data for money, mission progress and graphics quality
 - Android export preset + GitHub Actions APK workflow
 
@@ -92,6 +92,11 @@ export_presets.cfg    Android export preset
 - ChatGPT: GDScript systems, player controller, missions, bug fixing, APK.
 - Pull the latest `main` before starting, commit small changes, and run the
   smoke test before pushing.
+
+## Photorealistic upgrade branch
+
+See `docs/XENO_PHOTOREALISTIC_UPGRADE.md` for the XENO asset/environment
+upgrade report, missing asset list, merge notes and next tasks.
 
 ## Phase 2 ideas
 
