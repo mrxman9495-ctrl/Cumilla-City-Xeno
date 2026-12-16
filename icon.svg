@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#071a2c"/>
+  <circle cx="392" cy="104" r="48" fill="#ffb340"/>
+  <rect x="54" y="196" width="82" height="220" fill="#1f6f8b"/>
+  <rect x="146" y="128" width="104" height="288" fill="#e8eef2"/>
+  <rect x="262" y="176" width="76" height="240" fill="#d96c33"/>
+  <rect x="348" y="232" width="104" height="184" fill="#2a9d8f"/>
+  <g fill="#ffd166">
+    <rect x="72" y="224" width="16" height="22"/><rect x="104" y="224" width="16" height="22"/>
+    <rect x="72" y="272" width="16" height="22"/><rect x="104" y="272" width="16" height="22"/>
+    <rect x="168" y="160" width="20" height="28"/><rect x="206" y="160" width="20" height="28"/>
+    <rect x="168" y="216" width="20" height="28"/><rect x="206" y="216" width="20" height="28"/>
+    <rect x="168" y="272" width="20" height="28"/><rect x="206" y="272" width="20" height="28"/>
+    <rect x="282" y="208" width="16" height="24"/><rect x="312" y="208" width="16" height="24"/>
+    <rect x="282" y="262" width="16" height="24"/><rect x="312" y="262" width="16" height="24"/>
+    <rect x="372" y="266" width="18" height="24"/><rect x="408" y="266" width="18" height="24"/>
+    <rect x="372" y="318" width="18" height="24"/><rect x="408" y="318" width="18" height="24"/>
+  </g>
+  <path d="M0 416 L512 416 L512 512 L0 512 Z" fill="#111820"/>
+  <path d="M226 512 L248 416 L266 416 L292 512 Z" fill="#f4f6f8" opacity="0.9"/>
+  <text x="256" y="86" text-anchor="middle" font-family="Arial, sans-serif" font-size="54" font-weight="800" fill="#ffffff">CUMILLA</text>
+  <text x="256" y="126" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="10" fill="#ffb340">CITY</text>
+</svg>
