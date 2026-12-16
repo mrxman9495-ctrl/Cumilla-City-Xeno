@@ -366,14 +366,30 @@ func add_sphere(parent: Node, pos: Vector3, radius: float, material: Material, s
     var sm := SphereMesh.new()
     sm.radius = radius
     sm.height = radius * 2.0
-    sm.radial_segments = 12
-    sm.rings = 6
+    sm.radial_segments = 20
+    sm.rings = 12
     sm.material = material
     mesh.mesh = sm
     mesh.position = pos
     mesh.scale = scale_value
     parent.add_child(mesh)
     return mesh
+
+
+func add_capsule(parent: Node, pos: Vector3, radius: float, height: float, material: Material, rot: Vector3 = Vector3.ZERO, scale_value: Vector3 = Vector3.ONE) -> MeshInstance3D:
+    var mi := MeshInstance3D.new()
+    var mesh := CapsuleMesh.new()
+    mesh.radius = radius
+    mesh.height = height
+    mesh.radial_segments = 18
+    mesh.rings = 10
+    mi.mesh = mesh
+    mi.material_override = material
+    mi.position = pos
+    mi.rotation = rot
+    mi.scale = scale_value
+    parent.add_child(mi)
+    return mi
 
 func add_label(parent: Node, text: String, pos: Vector3, font_size: int, color: Color, rot_y: float = 0.0, pixel_size: float = 0.012) -> Label3D:
     var label := Label3D.new()
@@ -1170,13 +1186,19 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
     var hair_mat := mat(hair_color, 0.92)
     var shoe_mat := mat(Color(0.10, 0.10, 0.12), 0.62)
 
-    # Torso with jacket panels, belt and backpack.
-    add_box(root, Vector3(0, 1.18, 0), Vector3(0.58, 0.78, 0.34), shirt_mat, Vector3.ZERO, false, "Torso")
+    # Sculpted torso: chest, tapered waist and pelvis (not a box).
+    add_capsule(root, Vector3(0, 1.24, 0), 0.30, 0.86, shirt_mat, Vector3.ZERO, Vector3(1.02, 1.0, 0.62))
+    add_sphere(root, Vector3(-0.16, 1.38, -0.10), 0.19, shirt_mat, Vector3(1.0, 0.82, 0.72))
+    add_sphere(root, Vector3(0.16, 1.38, -0.10), 0.19, shirt_mat, Vector3(1.0, 0.82, 0.72))
+    add_cylinder(root, Vector3(0, 0.94, 0), 0.255, 0.34, shirt_mat, Vector3.ZERO, 18, 0.285).scale.z = 0.68
+    add_sphere(root, Vector3(0, 0.80, 0), 0.28, pants_mat, Vector3(1.05, 0.72, 0.72))
+    add_sphere(root, Vector3(-0.30, 1.47, 0), 0.16, shirt_mat, Vector3(0.9, 0.85, 0.9))
+    add_sphere(root, Vector3(0.30, 1.47, 0), 0.16, shirt_mat, Vector3(0.9, 0.85, 0.9))
     add_box(root, Vector3(0, 1.22, -0.185), Vector3(0.40, 0.62, 0.035), mat(shirt.lightened(0.18), 0.82))
     add_box(root, Vector3(0, 0.82, 0), Vector3(0.60, 0.13, 0.36), mat(Color(0.12, 0.10, 0.09), 0.75))
     if style == "casual":
-        add_box(root, Vector3(0, 1.20, 0.28), Vector3(0.46, 0.62, 0.22), mat(Color(0.14, 0.20, 0.28), 0.88), Vector3.ZERO, false, "Backpack")
-        add_box(root, Vector3(0, 1.20, 0.405), Vector3(0.34, 0.42, 0.03), mat(Color(0.96, 0.62, 0.12), 0.8))
+        add_capsule(root, Vector3(0, 1.20, 0.29), 0.24, 0.66, mat(Color(0.14, 0.20, 0.28), 0.88), Vector3.ZERO, Vector3(0.95, 1.0, 0.52))
+        add_capsule(root, Vector3(0, 1.18, 0.40), 0.17, 0.46, mat(Color(0.96, 0.62, 0.12), 0.8), Vector3.ZERO, Vector3(0.95, 1.0, 0.28))
     add_box(root, Vector3(0, 1.20, -0.205), Vector3(0.045, 0.68, 0.025), mat(Color(0.08, 0.08, 0.10), 0.55, 0.35)) # zipper
     add_box(root, Vector3(-0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
     add_box(root, Vector3(0.17, 1.02, -0.205), Vector3(0.18, 0.16, 0.025), mat(shirt.darkened(0.16), 0.85))
@@ -1234,6 +1256,9 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
 
     # Head, hair, eyes, nose and optional long hair / earrings.
     add_sphere(root, Vector3(0, 1.82, 0), 0.255, skin_mat, Vector3(0.92, 1.08, 0.96))
+    add_sphere(root, Vector3(0, 1.65, -0.055), 0.17, skin_mat, Vector3(0.92, 0.78, 0.92))
+    add_sphere(root, Vector3(-0.13, 1.72, -0.17), 0.10, skin_mat, Vector3(0.9, 0.8, 0.7))
+    add_sphere(root, Vector3(0.13, 1.72, -0.17), 0.10, skin_mat, Vector3(0.9, 0.8, 0.7))
     add_sphere(root, Vector3(0, 1.97, 0.035), 0.265, hair_mat, Vector3(0.96, 0.72, 0.98))
     add_box(root, Vector3(0, 2.08, -0.10), Vector3(0.42, 0.13, 0.30), hair_mat, Vector3(deg_to_rad(-8), 0, 0))
     if female:
@@ -1319,9 +1344,9 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
         var leg := Node3D.new()
         leg.position = Vector3(side * 0.17, 0.82, 0)
         root.add_child(leg)
-        add_box(leg, Vector3(0, -0.27, 0), Vector3(0.24, 0.54, 0.27), pants_mat) # thigh
-        add_sphere(leg, Vector3(0, -0.55, -0.02), 0.125, pants_mat) # knee
-        add_box(leg, Vector3(0, -0.68, 0), Vector3(0.20, 0.30, 0.22), skin_mat if style == "tattoo" else pants_mat) # shin
+        add_capsule(leg, Vector3(0, -0.27, 0), 0.145, 0.58, pants_mat, Vector3.ZERO, Vector3(0.92, 1.0, 1.02)) # thigh
+        add_sphere(leg, Vector3(0, -0.55, -0.025), 0.115, pants_mat, Vector3(0.95, 0.9, 0.95)) # knee
+        add_capsule(leg, Vector3(0, -0.69, 0.01), 0.105, 0.36, skin_mat if style == "tattoo" else pants_mat, Vector3.ZERO, Vector3(0.9, 1.0, 0.98)) # calf
         if style == "plaid":
             for stripe_i in range(-1, 2):
                 add_box(leg, Vector3(float(stripe_i) * 0.085, -0.42, -0.145), Vector3(0.028, 0.82, 0.018), mat(Color(0.92, 0.94, 0.96), 0.82))
@@ -1344,7 +1369,8 @@ func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color,
             ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         else:
             add_box(leg, Vector3(0, -0.80, 0), Vector3(0.19, 0.08, 0.20), mat(Color(0.92, 0.92, 0.92), 0.85)) # sock
-            add_box(leg, Vector3(0, -0.82, -0.07), Vector3(0.24, 0.13, 0.42), shoe_mat)
+            add_box(leg, Vector3(0, -0.82, -0.05), Vector3(0.24, 0.13, 0.38), shoe_mat)
+            add_sphere(leg, Vector3(0, -0.83, -0.25), 0.115, shoe_mat, Vector3(1.0, 0.58, 1.0))
             add_box(leg, Vector3(0, -0.705, -0.07), Vector3(0.25, 0.035, 0.43), mat(Color(0.94, 0.94, 0.94), 0.65))
         parts["leg_" + key] = leg
     return parts
