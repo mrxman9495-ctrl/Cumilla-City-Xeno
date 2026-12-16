@@ -593,6 +593,7 @@ func _build_city() -> void:
     _build_dharmasagar()
     _build_tomchom_bridge()
     _build_street_furniture()
+    _build_reference_landmarks()
     _build_distant_skyline()
     _finalize_multimeshes()
 
@@ -661,6 +662,8 @@ func _build_blocks() -> void:
             var center := Vector3(float(cx), 0, float(cz))
             if center.distance_to(LAKE_CENTER) < 2.0 or center.distance_to(PLAZA_CENTER) < 2.0:
                 continue
+            if center.distance_to(Vector3(-22.5, 0, 67.5)) < 2.0 or center.distance_to(Vector3(-67.5, 0, -67.5)) < 2.0:
+                continue # stadium / mosque-pond reference landmarks
             # Paved block base.
             add_box(self, center + Vector3(0, 0.06, 0), Vector3(31, 0.12, 31), mat(Color(0.88, 0.87, 0.82), 0.96, 0.0, 0.0, _concrete_tex, Vector3(8, 8, 1)), Vector3.ZERO, false, "BlockBase")
             var offsets := [Vector2(-8, -8), Vector2(8, -8), Vector2(-8, 8), Vector2(8, 8)]
@@ -986,6 +989,175 @@ func _build_distant_skyline() -> void:
         tower.get_child(0).visibility_range_begin = 95.0
         tower.get_child(0).visibility_range_end = 460.0
 
+
+# ------------------------------------------------------- photo references
+func add_wire(a: Vector3, b: Vector3, sag: float = 0.55) -> void:
+    var segments := 7
+    var prev := a
+    for i in range(1, segments + 1):
+        var t := float(i) / float(segments)
+        var point := a.lerp(b, t)
+        point.y -= sin(t * PI) * sag
+        var dir := point - prev
+        var length := dir.length()
+        if length > 0.01:
+            var wire := add_cylinder(self, (prev + point) * 0.5, 0.022, length, mat(Color(0.05, 0.05, 0.06), 0.65, 0.25), Vector3.ZERO, 5)
+            wire.quaternion = Quaternion(Vector3.UP, dir.normalized())
+            wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            wire.visibility_range_end = 150.0
+        prev = point
+
+func _add_utility_pole(pos: Vector3, rot_y: float = 0.0) -> Vector3:
+    var pivot := Node3D.new()
+    pivot.position = pos
+    pivot.rotation.y = rot_y
+    add_child(pivot)
+    add_cylinder(pivot, Vector3(0, 4.6, 0), 0.14, 9.2, mat(Color(0.32, 0.30, 0.28), 0.9), Vector3.ZERO, 8)
+    add_box(pivot, Vector3(0, 8.55, 0), Vector3(2.6, 0.16, 0.16), mat(Color(0.25, 0.23, 0.21), 0.85))
+    add_box(pivot, Vector3(0, 7.85, 0), Vector3(2.0, 0.14, 0.14), mat(Color(0.25, 0.23, 0.21), 0.85))
+    add_box(pivot, Vector3(0.55, 6.9, 0), Vector3(0.85, 1.05, 0.65), mat(Color(0.36, 0.40, 0.42), 0.55, 0.55)) # transformer
+    _register_stream(pivot, 170.0)
+    return pos + Vector3(0, 8.55, 0)
+
+func _add_palm_tree(pos: Vector3, scale_value: float = 1.0) -> void:
+    var pivot := Node3D.new()
+    pivot.position = pos
+    pivot.scale = Vector3.ONE * scale_value
+    pivot.rotation.y = rng.randf() * TAU
+    add_child(pivot)
+    var trunk_mat := mat(Color(0.42, 0.34, 0.24), 0.95)
+    var prev := Vector3.ZERO
+    for i in range(1, 6):
+        var point := Vector3(float(i) * 0.16, float(i) * 1.05, 0)
+        var seg := add_cylinder(pivot, (prev + point) * 0.5, 0.17 - float(i) * 0.012, (point - prev).length() + 0.08, trunk_mat, Vector3.ZERO, 8)
+        seg.quaternion = Quaternion(Vector3.UP, (point - prev).normalized())
+        prev = point
+    var leaf_mat := mat(Color(0.13, 0.48, 0.20), 0.95)
+    for i in 11:
+        var a := float(i) / 11.0 * TAU
+        var frond := add_box(pivot, prev + Vector3(cos(a) * 1.45, 0.55 - absf(sin(a)) * 0.22, sin(a) * 1.45), Vector3(3.1, 0.07, 0.42), leaf_mat, Vector3(deg_to_rad(-16), -a, deg_to_rad(7)))
+        frond.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    for i in 5:
+        add_sphere(pivot, prev + Vector3(rng.randf_range(-0.3, 0.3), -0.18, rng.randf_range(-0.3, 0.3)), 0.17, mat(Color(0.35, 0.48, 0.18), 0.85))
+    _register_stream(pivot, 175.0)
+
+func _add_tin_house(pos: Vector3, rot_y: float, wall_color: Color, roof_color: Color) -> void:
+    var pivot := Node3D.new()
+    pivot.position = pos
+    pivot.rotation.y = rot_y
+    add_child(pivot)
+    add_box(pivot, Vector3(0, 1.55, 0), Vector3(6.4, 3.1, 5.2), mat(wall_color, 0.92, 0.0, 0.0, _brick_tex, Vector3(3, 1.4, 1), _concrete_normal), Vector3.ZERO, true, "TinHouse")
+    add_wedge(pivot, Vector3(-1.65, 3.75, 0), Vector3(3.6, 1.35, 5.8), mat(roof_color, 0.48, 0.55), Vector3(0, 0, deg_to_rad(90)), "TinRoof")
+    add_wedge(pivot, Vector3(1.65, 3.75, 0), Vector3(3.6, 1.35, 5.8), mat(roof_color.darkened(0.10), 0.48, 0.55), Vector3(0, 0, deg_to_rad(-90)), "TinRoof")
+    add_box(pivot, Vector3(-1.55, 1.45, 2.64), Vector3(1.05, 2.25, 0.10), mat(Color(0.16, 0.28, 0.36), 0.35, 0.35))
+    add_box(pivot, Vector3(1.45, 1.75, 2.64), Vector3(1.25, 1.25, 0.10), mat(Color(0.10, 0.22, 0.32), 0.12, 0.55))
+    add_box(pivot, Vector3(0, 0.28, 3.05), Vector3(4.8, 0.22, 0.95), mat(Color(0.72, 0.70, 0.64), 0.95, 0.0, 0.0, _concrete_tex, Vector3(3, 1, 1), _concrete_normal))
+
+func _build_reference_landmarks() -> void:
+    # Kandirpar reference: red Raymond-style storefront, green glass tower,
+    # weathered pink building, posters and tangled overhead wires.
+    var c := PLAZA_CENTER
+    add_box(self, c + Vector3(7.2, 4.65, -5.15), Vector3(13.5, 2.15, 0.42), mat(Color(0.82, 0.05, 0.08), 0.42, 0.18, 0.22), Vector3.ZERO, false, "RaymondSignBoard")
+    add_label(self, "Raymond", c + Vector3(7.2, 4.68, -4.88), 96, Color.WHITE, 0.0, 0.020)
+    add_box(self, c + Vector3(7.2, 1.85, -5.05), Vector3(12.6, 3.35, 0.30), mat(Color(0.28, 0.48, 0.58, 0.48), 0.08, 0.65), Vector3.ZERO, false, "RaymondGlass")
+    var green_tower := add_box(self, Vector3(52.5, 13.5, -30.0), Vector3(13.0, 27.0, 16.0), mat(Color(0.10, 0.48, 0.42), 0.10, 0.72, 0.08), Vector3.ZERO, true, "GreenGlassTower")
+    green_tower.get_child(1).visibility_range_end = 320.0
+    for floor_i in range(1, 9):
+        add_mm_box(Vector3(52.5, float(floor_i) * 3.0, -21.92), Vector3(13.25, 0.16, 0.14), mat(Color(0.72, 0.86, 0.84), 0.35, 0.55), "cornice")
+    _add_building(Vector3(9.0, 0, -34.0), 12.0, 11.0, 17.0, "", Color(0.82, 0.58, 0.58))
+    var poster_colors := [Color(0.92, 0.88, 0.78), Color(0.88, 0.28, 0.24), Color(0.18, 0.48, 0.82), Color(0.96, 0.76, 0.22), Color(0.24, 0.68, 0.38)]
+    for i in 34:
+        var px := c.x + rng.randf_range(-13.5, 13.5)
+        var py := rng.randf_range(1.1, 4.4)
+        add_mm_box(Vector3(px, py, c.z - 4.72), Vector3(rng.randf_range(0.55, 1.05), rng.randf_range(0.75, 1.35), 0.035), mat(poster_colors[i % poster_colors.size()], 0.92), "poster_%d" % (i % poster_colors.size()))
+    # Utility poles and dense wires like the street references.
+    var pole_tops: Array = []
+    for x in range(-90, 91, 30):
+        pole_tops.append(_add_utility_pole(Vector3(float(x), 0, -8.4)))
+    for i in range(pole_tops.size() - 1):
+        for offset in [-1.15, -0.55, 0.0, 0.55, 1.15]:
+            add_wire(pole_tops[i] + Vector3(offset, -0.15 - absf(offset) * 0.25, 0), pole_tops[i + 1] + Vector3(offset, -0.15 - absf(offset) * 0.25, 0), 0.75)
+    var pole_tops_z: Array = []
+    for z in range(-90, 91, 30):
+        pole_tops_z.append(_add_utility_pole(Vector3(8.4, 0, float(z)), deg_to_rad(90)))
+    for i in range(pole_tops_z.size() - 1):
+        for offset in [-1.0, 0.0, 1.0]:
+            add_wire(pole_tops_z[i] + Vector3(0, -0.2, offset), pole_tops_z[i + 1] + Vector3(0, -0.2, offset), 0.7)
+    # Old low-rise shop row with shutters and clothes racks.
+    for i in 5:
+        var shop_pos := Vector3(-34.0 + i * 8.2, 0, -38.8)
+        add_box(self, shop_pos + Vector3(0, 2.6, 0), Vector3(7.6, 5.2, 6.5), mat([Color(0.82, 0.72, 0.58), Color(0.86, 0.58, 0.62), Color(0.76, 0.78, 0.72), Color(0.88, 0.80, 0.66), Color(0.70, 0.76, 0.80)][i], 0.92, 0.0, 0.0, _brick_tex, Vector3(4, 2, 1), _concrete_normal), Vector3.ZERO, true, "OldShop")
+        add_box(self, shop_pos + Vector3(0, 1.55, 3.32), Vector3(5.8, 3.1, 0.14), mat(Color(0.42, 0.46, 0.50), 0.45, 0.65), Vector3.ZERO, false, "Shutter")
+        for slat in 7:
+            add_mm_box(shop_pos + Vector3(0, 0.45 + slat * 0.42, 3.42), Vector3(5.8, 0.07, 0.045), mat(Color(0.24, 0.27, 0.30), 0.5, 0.6), "railing")
+        add_sign(self, ["OLD MARKET", "CLOTH HOUSE", "TEA & SNACKS", "BOOKS", "PHARMACY"][i], shop_pos + Vector3(0, 4.35, 3.42), 6.4, poster_colors[i], Color.WHITE, 0.0, 0.95)
+        for cloth_i in range(-2, 3):
+            add_mm_box(shop_pos + Vector3(float(cloth_i) * 1.05, 1.55, 4.05), Vector3(0.72, 1.55, 0.08), mat(poster_colors[(cloth_i + i + 5) % poster_colors.size()], 0.9), "poster_%d" % ((cloth_i + i + 5) % poster_colors.size()))
+    _build_stadium()
+    _build_mosque_pond()
+    _build_tomsom_reference()
+
+func _build_stadium() -> void:
+    var c := Vector3(-22.5, 0, 67.5)
+    add_box(self, c + Vector3(0, 0.07, 0), Vector3(32, 0.14, 32), mat(Color(0.24, 0.52, 0.24), 1.0, 0.0, 0.0, _grass_tex, Vector3(10, 10, 1)), Vector3.ZERO, false, "StadiumGround")
+    var field := add_cylinder(self, c + Vector3(0, 0.22, 0), 1.0, 0.22, mat(Color(0.30, 0.62, 0.24), 0.96, 0.0, 0.0, _grass_tex, Vector3(12, 12, 1)), Vector3.ZERO, 40)
+    field.scale = Vector3(14.5, 1.0, 10.5)
+    var pitch := add_box(self, c + Vector3(0, 0.38, 0), Vector3(4.2, 0.10, 7.5), mat(Color(0.78, 0.68, 0.48), 0.95), Vector3.ZERO, false, "CricketPitch")
+    pitch.get_child(0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # Oval stands made from instanced segments.
+    for i in 44:
+        var a := float(i) / 44.0 * TAU
+        var pos := c + Vector3(cos(a) * 16.2, 1.55, sin(a) * 12.4)
+        add_mm_box(pos, Vector3(2.55, 3.1, 1.15), mat(Color(0.82, 0.83, 0.82) if i % 2 == 0 else Color(0.28, 0.34, 0.42), 0.82), "stadium_stand_light" if i % 2 == 0 else "stadium_stand_dark", -a)
+        add_mm_box(c + Vector3(cos(a) * 15.35, 0.72, sin(a) * 11.65), Vector3(2.35, 1.15, 0.85), mat(Color(0.72, 0.22, 0.20) if i % 3 == 0 else Color(0.90, 0.90, 0.88), 0.85), "stadium_wall_red" if i % 3 == 0 else "stadium_wall_white", -a)
+    for corner in [Vector3(-15, 0, -11), Vector3(15, 0, -11), Vector3(-15, 0, 11), Vector3(15, 0, 11)]:
+        add_cylinder(self, c + corner + Vector3(0, 6.5, 0), 0.16, 13.0, mat(Color(0.30, 0.33, 0.36), 0.45, 0.65), Vector3.ZERO, 8)
+        add_box(self, c + corner + Vector3(0, 13.35, 0), Vector3(2.6, 1.15, 0.35), mat(Color(0.12, 0.14, 0.16), 0.5, 0.4))
+        for lamp_i in range(-2, 3):
+            add_sphere(self, c + corner + Vector3(float(lamp_i) * 0.48, 13.35, 0.24), 0.16, lamp_material)
+    add_sign(self, "CUMILLA STADIUM", c + Vector3(0, 5.2, -14.2), 12.0, Color(0.06, 0.34, 0.28), Color.WHITE, 0.0, 1.35)
+    for i in 10:
+        var a := float(i) / 10.0 * TAU
+        _add_tree(c + Vector3(cos(a) * 19.0, 0, sin(a) * 15.0), rng.randf_range(0.95, 1.3))
+
+func _build_mosque_pond() -> void:
+    var c := Vector3(-67.5, 0, -67.5)
+    add_box(self, c + Vector3(0, 0.06, 0), Vector3(32, 0.12, 32), mat(Color(0.34, 0.56, 0.30), 1.0, 0.0, 0.0, _grass_tex, Vector3(9, 9, 1)), Vector3.ZERO, false, "PondGround")
+    add_box(self, c + Vector3(0, 0.18, -1.5), Vector3(19.5, 0.36, 14.5), mat(Color(0.78, 0.74, 0.64), 0.92, 0.0, 0.0, _concrete_tex, Vector3(7, 5, 1), _concrete_normal), Vector3.ZERO, false, "PondRim")
+    add_box(self, c + Vector3(0, 0.40, -1.5), Vector3(18.0, 0.16, 13.0), water_material, Vector3.ZERO, false, "RectangularPond")
+    # White mosque with dome and minaret, based on the aerial reference.
+    var mosque_pos := c + Vector3(-2.5, 0, 10.8)
+    add_box(self, mosque_pos + Vector3(0, 2.4, 0), Vector3(13.5, 4.8, 7.5), mat(Color(0.92, 0.92, 0.88), 0.82, 0.02, 0.0, _concrete_tex, Vector3(5, 2, 1), _concrete_normal), Vector3.ZERO, true, "Mosque")
+    add_sphere(self, mosque_pos + Vector3(0, 5.55, 0), 2.65, mat(Color(0.18, 0.55, 0.42), 0.38, 0.35), Vector3(1.0, 0.72, 1.0))
+    add_cylinder(self, mosque_pos + Vector3(0, 7.65, 0), 0.07, 1.25, mat(Color(0.92, 0.72, 0.22), 0.28, 0.8, 0.35), Vector3.ZERO, 8)
+    for wx in range(-4, 5, 2):
+        add_box(self, mosque_pos + Vector3(float(wx), 2.55, -3.82), Vector3(1.05, 2.35, 0.12), mat(Color(0.10, 0.34, 0.38), 0.14, 0.45))
+    var minaret_pos := mosque_pos + Vector3(-8.2, 0, -1.5)
+    add_cylinder(self, minaret_pos + Vector3(0, 6.5, 0), 0.85, 13.0, mat(Color(0.94, 0.93, 0.89), 0.8), Vector3.ZERO, 16, 0.62)
+    add_cylinder(self, minaret_pos + Vector3(0, 10.6, 0), 1.25, 0.55, mat(Color(0.18, 0.55, 0.42), 0.5, 0.2), Vector3.ZERO, 16)
+    add_sphere(self, minaret_pos + Vector3(0, 13.65, 0), 0.92, mat(Color(0.18, 0.55, 0.42), 0.38, 0.35), Vector3(1, 0.85, 1))
+    # Dense tin-roof homes and palms around the pond.
+    var wall_colors := [Color(0.88, 0.82, 0.72), Color(0.72, 0.82, 0.84), Color(0.90, 0.72, 0.62), Color(0.80, 0.86, 0.76)]
+    var roof_colors := [Color(0.62, 0.68, 0.72), Color(0.72, 0.28, 0.22), Color(0.18, 0.55, 0.48), Color(0.42, 0.52, 0.62)]
+    var house_positions := [Vector3(-12.5, 0, -12.5), Vector3(-4.5, 0, -13.2), Vector3(4.5, 0, -13.2), Vector3(12.5, 0, -12.5), Vector3(-13.2, 0, -3.5), Vector3(13.2, 0, -3.5), Vector3(12.8, 0, 6.5), Vector3(5.5, 0, 13.2)]
+    for i in house_positions.size():
+        _add_tin_house(c + house_positions[i], rng.randf_range(-0.18, 0.18), wall_colors[i % wall_colors.size()], roof_colors[i % roof_colors.size()])
+    for i in 14:
+        var a := float(i) / 14.0 * TAU
+        _add_palm_tree(c + Vector3(cos(a) * 13.8, 0, -1.5 + sin(a) * 10.8), rng.randf_range(0.85, 1.2))
+
+func _build_tomsom_reference() -> void:
+    # Reference: bilingual bridge sign, canal railing, dense colourful CNG
+    # queue, billboards and a tall red/white tower behind the bridge.
+    add_cylinder(self, Vector3(101.5, 2.6, -8.6), 0.14, 5.2, mat(Color(0.28, 0.30, 0.33), 0.45, 0.65), Vector3.ZERO, 8)
+    add_sign(self, "টমছমব্রীজ\nTOMSOM BRIDGE", Vector3(101.5, 6.15, -8.6), 6.8, Color(0.94, 0.94, 0.92), Color(0.05, 0.08, 0.12), deg_to_rad(-90), 2.25)
+    _add_building(Vector3(126.0, 0, -34.0), 13.0, 13.0, 38.0, "", Color(0.78, 0.30, 0.26))
+    add_box(self, Vector3(126.0, 19.0, -27.35), Vector3(4.2, 38.0, 0.28), mat(Color(0.78, 0.24, 0.20), 0.72), Vector3.ZERO, false, "RedTowerStripe")
+    for i in 7:
+        var bx := 96.0 + i * 4.6
+        add_box(self, Vector3(bx, 3.4, 8.9), Vector3(3.6, 2.3, 0.22), mat([Color(0.88, 0.30, 0.42), Color(0.16, 0.55, 0.78), Color(0.96, 0.72, 0.18), Color(0.24, 0.68, 0.38)][i % 4], 0.72), Vector3.ZERO, false, "Billboard")
+        add_cylinder(self, Vector3(bx, 1.35, 8.9), 0.09, 2.7, mat(Color(0.28, 0.30, 0.33), 0.45, 0.65), Vector3.ZERO, 6)
+
 # ---------------------------------------------------------------- characters
 func _make_character(shirt: Color, pants: Color, skin: Color, hair_color: Color, female: bool = false) -> Dictionary:
     var root := Node3D.new()
@@ -1210,6 +1382,10 @@ func _build_vehicle_visual(root: Node3D, kind: String, color: Color, police: boo
         add_box(root, Vector3(-0.52, 0.72, 1.42), Vector3(0.28, 0.16, 0.07), taillight_material)
         add_box(root, Vector3(0.52, 0.72, 1.42), Vector3(0.28, 0.16, 0.07), taillight_material)
         add_sign(root, "CNG", Vector3(0, 1.92, 0.28), 1.15, Color(0.98, 0.78, 0.12), Color(0.05, 0.25, 0.12), 0.0, 0.42)
+        add_box(root, Vector3(0, 1.18, 1.43), Vector3(1.28, 0.95, 0.06), mat(color, 0.62, 0.08), Vector3.ZERO, false, "CNGRearArt")
+        add_label(root, "CUMILLA", Vector3(0, 1.18, 1.48), 44, Color.WHITE, 0.0, 0.007)
+        for flower_i in range(-2, 3):
+            add_sphere(root, Vector3(float(flower_i) * 0.24, 0.82, 1.48), 0.075, mat([Color(0.96, 0.30, 0.42), Color(0.98, 0.78, 0.18), Color(0.24, 0.78, 0.42)][(flower_i + 5) % 3], 0.65))
         for sx in [-0.78, 0.78]:
             add_box(root, Vector3(sx, 1.22, -0.72), Vector3(0.16, 0.22, 0.05), black) # mirrors
             add_box(root, Vector3(sx * 0.92, 1.05, 0.42), Vector3(0.05, 0.78, 1.25), mat(Color(0.08, 0.10, 0.11, 0.72), 0.35, 0.1)) # side curtains
@@ -1337,6 +1513,11 @@ func _spawn_parked_vehicles() -> void:
     _create_vehicle("cng", Vector3(-8, 0.15, 52), deg_to_rad(90), Color(0.05, 0.55, 0.28))
     _create_vehicle("rickshaw", Vector3(20.5, 0.15, -6.5), deg_to_rad(90), Color(0.92, 0.48, 0.08))
     _create_vehicle("rickshaw", Vector3(-44, 0.15, 52), deg_to_rad(-90), Color(0.08, 0.48, 0.34))
+    var queue_colors := [Color(0.08, 0.62, 0.34), Color(0.94, 0.48, 0.10), Color(0.16, 0.44, 0.86), Color(0.88, 0.24, 0.42), Color(0.96, 0.78, 0.16), Color(0.42, 0.28, 0.78)]
+    for i in 6:
+        _create_vehicle("cng", Vector3(94.0 + i * 4.1, 0.55, -4.15), deg_to_rad(-90), queue_colors[i % queue_colors.size()])
+    for i in 4:
+        _create_vehicle("rickshaw", Vector3(98.0 + i * 4.4, 0.55, 4.35), deg_to_rad(90), queue_colors[(i + 2) % queue_colors.size()])
 
 func _traffic_route(block_center: Vector2) -> Array:
     # Left-hand traffic loop around one city block.
