@@ -26,7 +26,6 @@ jobs:
           targetPlatform: Android
           buildsPath: build
           buildName: CumillaCity-XENO.apk
-          androidAppBundle: false
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
