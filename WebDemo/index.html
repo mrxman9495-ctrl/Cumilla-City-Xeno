@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Cumilla City — XENO Web Demo</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif;touch-action:none}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 5px #000}
+#brand{position:absolute;top:14px;left:14px;background:#07131dcc;border:1px solid #54c8ff88;border-radius:12px;padding:9px 12px;font-weight:800;letter-spacing:1px}
+#mission{position:absolute;top:14px;right:14px;background:#07131dcc;border:1px solid #ffffff44;border-radius:12px;padding:10px 12px;font-size:12px;text-align:right}
+#tip{position:absolute;left:50%;top:16px;transform:translateX(-50%);font-size:11px;background:#07131dcc;padding:8px 12px;border-radius:20px;white-space:nowrap}
+#joy{position:absolute;left:24px;bottom:28px;width:118px;height:118px;border-radius:50%;background:#ffffff20;border:2px solid #ffffff77;pointer-events:auto}
+#knob{position:absolute;width:48px;height:48px;left:33px;top:33px;border-radius:50%;background:#d9f4ffbb;border:2px solid white}
+#look{position:absolute;right:0;bottom:0;width:48%;height:48%;pointer-events:auto}
+#status{position:absolute;bottom:18px;right:16px;font-size:11px;background:#07131dcc;padding:8px 10px;border-radius:9px}
+#start{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#06101acc,#06101aee);color:white;z-index:5;text-align:center;padding:24px}
+#start button{border:0;border-radius:30px;padding:15px 28px;background:#13a8e8;color:#001522;font-size:16px;font-weight:800;margin-top:15px}
+small{color:#b9d6e6}
+</style>
+</head>
+<body>
+<div id="start"><div><div style="font-size:28px;font-weight:900;letter-spacing:2px">CUMILLA CITY</div><p>XENO • 3D MOBILE WEB DEMO</p><small>Third-person walking demo · Touch controls</small><br><button id="play">ENTER CITY</button></div></div>
+<div id="hud"><div id="brand">XENO / CUMILLA</div><div id="mission">FREE ROAM<br><b>Explore the city</b></div><div id="tip">LEFT: MOVE &nbsp; • &nbsp; DRAG RIGHT: LOOK</div><div id="joy"><div id="knob"></div></div><div id="look"></div><div id="status">DEMO BUILD 0.1</div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+let scene,camera,renderer,player,clock,heading=0,joy={x:0,y:0},drag=null,started=false;
+const mat=(c,r=.8)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+function box(w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function build(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x9fc5d8);scene.fog=new THREE.Fog(0x9fc5d8,45,180);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;document.body.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xd9efff,0x615344,2));
+ const sun=new THREE.DirectionalLight(0xffe2b5,2.5);sun.position.set(-35,55,25);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+ const ground=box(220,.3,220,mat(0x6d8062),0,-.25,0);
+ box(13,.12,180,mat(0x343a3e),0,-.03,0);
+ for(let z=-85;z<90;z+=12){box(.16,.025,5,mat(0xe8dca9),0,.05,z)}
+ box(1.3,.16,180,mat(0xc4b99e),-7.2,.02,0);box(1.3,.16,180,mat(0xc4b99e),7.2,.02,0);
+ // roadside shops and homes
+ const colors=[0xc9b79c,0xd8d0bd,0xb9c7c5,0xd1a77f,0x9eaaa5,0xe0d6c5];
+ for(let side of [-1,1]) for(let z=-78;z<80;z+=13){
+  const w=5+Math.random()*3,h=7+Math.random()*13,d=7+Math.random()*3,x=side*(10+Math.random()*3);
+  const b=box(w,h,d,mat(colors[Math.floor(Math.random()*colors.length)]),x,h/2,z);
+  box(w+.15,.25,d+.15,mat(0x62584e),x,h+.12,z);
+  for(let yy=2.3;yy<h-1;yy+=2.5) for(let xx=-w/2+1;xx<w/2-.3;xx+=1.7) box(.8,1,.08,mat(0x426779,.35),x+xx,yy,z+d/2+.05);
+  box(w+.5,.35,.45,mat(0x24566a),x,h*.55,z+d/2+.25);
+ }
+ // trees
+ for(let side of [-1,1]) for(let z=-72;z<80;z+=18){let x=side*(9+Math.random()*2);const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.25,2,7),mat(0x61432b));trunk.position.set(x,1,z);scene.add(trunk);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.4,8,7),mat(0x3d7548));crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown)}
+ // parked vehicles
+ function car(x,z,color,scale=1){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(2,0.8,4),mat(color));body.position.y=.7;g.add(body);const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.55,.7,1.8),mat(0x8bb1bd,.35));cabin.position.set(0,1.35,-.15);g.add(cabin);for(let a of [-.8,.8])for(let b of [-1.25,1.25]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.2,12),mat(0x17191c));wh.rotation.z=Math.PI/2;wh.position.set(a,.4,b);g.add(wh)}g.position.set(x,0,z);g.scale.setScalar(scale);scene.add(g)}
+ car(-4,-12,0x178b9b,.9);car(4,24,0xd6d4ca,1.1);car(2,-48,0xb33d2f,1);
+ // CNG auto rickshaw
+ const cng=new THREE.Group();const green=mat(0x138b55),black=mat(0x202629),glass=mat(0x9bc4c9,.25);
+ const base=new THREE.Mesh(new THREE.BoxGeometry(1.65,.65,2.2),green);base.position.y=.8;cng.add(base);
+ const roof=new THREE.Mesh(new THREE.BoxGeometry(1.7,.15,1.7),black);roof.position.set(0,1.8,-.05);cng.add(roof);
+ for(let x of [-.75,.75])for(let z of [-.8,.7]){const p=new THREE.Mesh(new THREE.BoxGeometry(.1,1,.1),black);p.position.set(x,1.3,z);cng.add(p)}
+ const wind=new THREE.Mesh(new THREE.BoxGeometry(1.35,.65,.06),glass);wind.position.set(0,1.35,1.02);cng.add(wind);
+ for(let x of [-.85,.85])for(let z of [-.7,.7]){const wh=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.16,12),black);wh.rotation.z=Math.PI/2;wh.position.set(x,.42,z);cng.add(wh)}
+ cng.position.set(-3,0,8);cng.rotation.y=-.15;scene.add(cng);
+ // simple human avatar
+ player=new THREE.Group();const skin=mat(0x9a6849),shirt=mat(0x172b3a),pants=mat(0x20252b),shoe=mat(0x111418);
+ const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.75,4,8),shirt);torso.position.y=1.35;player.add(torso);
+ const head=new THREE.Mesh(new THREE.SphereGeometry(.27,12,10),skin);head.position.y=2.12;player.add(head);
+ for(let x of [-.2,.2]){const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.65,4,7),pants);leg.position.set(x,.55,0);player.add(leg);const foot=new THREE.Mesh(new THREE.BoxGeometry(.24,.14,.4),shoe);foot.position.set(x,.13,.1);player.add(foot)}
+ for(let x of [-.48,.48]){const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.58,4,7),shirt);arm.position.set(x,1.38,0);arm.rotation.z=x<0?-.12:.12;player.add(arm)}
+ player.position.set(0,0,3);scene.add(player);
+ camera.position.set(0,4,9);clock=new THREE.Clock();
+}
+function animate(){requestAnimationFrame(animate);if(!started)return;const dt=Math.min(clock.getDelta(),.04);const speed=5;const forward=-joy.y,right=joy.x;const dir=new THREE.Vector3(Math.sin(heading)*forward+Math.cos(heading)*right,0,Math.cos(heading)*forward-Math.sin(heading)*right);if(dir.length()>1)dir.normalize();player.position.addScaledVector(dir,speed*dt);if(dir.length()>.05)player.rotation.y=Math.atan2(dir.x,dir.z);const target=new THREE.Vector3(player.position.x+Math.sin(heading)*7,3.4,player.position.z+Math.cos(heading)*7);camera.position.lerp(target,.12);camera.lookAt(player.position.x,1.3,player.position.z);renderer.render(scene,camera)}
+const joyEl=document.getElementById('joy'),knob=document.getElementById('knob');let joyPointer=null;
+joyEl.addEventListener('pointerdown',e=>{joyPointer=e.pointerId;joyEl.setPointerCapture(e.pointerId);moveJoy(e)});
+joyEl.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer)moveJoy(e)});
+function moveJoy(e){const r=joyEl.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),k=Math.min(1,48/Math.max(1,len));joy.x=dx/48*k;joy.y=dy/48*k;knob.style.transform='translate('+joy.x*35+'px,'+joy.y*35+'px)'}
+function release(){joyPointer=null;joy.x=joy.y=0;knob.style.transform='translate(0,0)'}joyEl.addEventListener('pointerup',release);joyEl.addEventListener('pointercancel',release);
+const look=document.getElementById('look');look.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};look.setPointerCapture(e.pointerId)});look.addEventListener('pointermove',e=>{if(drag){heading-=(e.clientX-drag.x)*.006;drag={x:e.clientX,y:e.clientY}}});look.addEventListener('pointerup',()=>drag=null);look.addEventListener('pointercancel',()=>drag=null);
+document.getElementById('play').onclick=()=>{document.getElementById('start').style.display='none';started=true;build();animate()};
+addEventListener('resize',()=>{if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
