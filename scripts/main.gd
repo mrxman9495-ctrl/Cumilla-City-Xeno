@@ -45,6 +45,12 @@ var cam_dist := 8.5
 var cam_target := Vector3.ZERO
 var camera: Camera3D
 var run_toggle := false
+var crouch_toggle := false
+var fire_held := false
+var fire_cooldown := 0.0
+var reload_timer := 0.0
+var ammo := 30
+var tracers: Array = []
 var jump_queued := false
 var interact_queued := false
 var gas_held := false
@@ -137,6 +143,9 @@ var smooth_throttle := 0.0
 var smooth_steer_input := 0.0
 var outfit_index := 0
 var outfit_button: Button
+var ammo_label: Label
+var crosshair_label: Label
+var health_bar: ColorRect
 
 var _mat_cache := {}
 var _facade_materials: Array = []
@@ -1858,21 +1867,49 @@ func _build_hud() -> void:
     _place(joystick, 0, 1, 0, 1, Vector4(18, -238, 238, -18))
     hud_layer.add_child(joystick)
 
+    # Free Fire-style centre crosshair, ammo counter and health bar.
+    crosshair_label = _make_label("+", 44, Color(1, 1, 1, 0.92), HORIZONTAL_ALIGNMENT_CENTER)
+    _place(crosshair_label, 0.5, 0.5, 0.5, 0.5, Vector4(-30, -34, 30, 20))
+    hud_layer.add_child(crosshair_label)
+    ammo_label = _make_label("30 / 90", 26, Color(1, 0.86, 0.42), HORIZONTAL_ALIGNMENT_CENTER)
+    _place(ammo_label, 0.5, 1, 0.5, 1, Vector4(-90, -64, 90, -24))
+    hud_layer.add_child(ammo_label)
+    var hp_bg := ColorRect.new()
+    hp_bg.color = Color(0, 0, 0, 0.55)
+    _place(hp_bg, 0.5, 1, 0.5, 1, Vector4(-150, -22, 150, -10))
+    hud_layer.add_child(hp_bg)
+    health_bar = ColorRect.new()
+    health_bar.color = Color(0.25, 0.95, 0.45, 0.95)
+    _place(health_bar, 0.5, 1, 0.5, 1, Vector4(-148, -20, 148, -12))
+    hud_layer.add_child(health_bar)
+
     # Context action buttons, bottom-right.
     var button_defs := [
-        ["jump", "JUMP", Vector4(-238, -150, -132, -82)],
-        ["run", "RUN", Vector4(-122, -150, -22, -82)],
-        ["enter", "ENTER", Vector4(-238, -238, -132, -160)],
-        ["gas", "GAS", Vector4(-122, -238, -22, -160)],
-        ["brake", "BRAKE", Vector4(-238, -150, -132, -82)],
-        ["horn", "HORN", Vector4(-122, -150, -22, -82)]
+        ["fire", "FIRE", Vector4(-172, -258, -24, -110)],
+        ["jump", "JUMP", Vector4(-282, -172, -186, -76)],
+        ["crouch", "CROUCH", Vector4(-282, -278, -186, -182)],
+        ["run", "RUN", Vector4(-172, -96, -76, -16)],
+        ["enter", "ENTER", Vector4(-402, -172, -292, -76)],
+        ["gas", "GAS", Vector4(-172, -258, -24, -110)],
+        ["brake", "BRAKE", Vector4(-282, -172, -186, -76)],
+        ["horn", "HORN", Vector4(-282, -278, -186, -182)]
     ]
     for def in button_defs:
         var b := _make_button(str(def[1]), Vector2(100, 68))
         _place(b, 1, 1, 1, 1, def[2])
         hud_layer.add_child(b)
         context_buttons[str(def[0])] = b
-    (context_buttons["jump"] as Button).button_down.connect(func() -> void: jump_queued = true)
+    var fire_btn := context_buttons["fire"] as Button
+    fire_btn.add_theme_font_size_override("font_size", 30)
+    fire_btn.add_theme_stylebox_override("normal", _style(Color(0.72, 0.12, 0.08, 0.78), 70, Color(1, 0.75, 0.35, 0.9)))
+    fire_btn.add_theme_stylebox_override("pressed", _style(Color(1.0, 0.32, 0.10, 0.95), 70, Color(1, 1, 1, 0.95)))
+    fire_btn.button_down.connect(func() -> void: fire_held = true)
+    fire_btn.button_up.connect(func() -> void: fire_held = false)
+    (context_buttons["crouch"] as Button).button_down.connect(func() -> void:
+        crouch_toggle = not crouch_toggle
+        (context_buttons["crouch"] as Button).text = "STAND" if crouch_toggle else "CROUCH"
+    )
+    (context_buttons["jump"] as Button).button_down.connect(func() -> void: jump_queued = true; crouch_toggle = false)
     (context_buttons["run"] as Button).button_down.connect(func() -> void:
         run_toggle = not run_toggle
         (context_buttons["run"] as Button).text = "RUN ON" if run_toggle else "RUN"
@@ -1993,9 +2030,9 @@ func _build_menu() -> void:
     var play_center := CenterContainer.new()
     play_center.add_child(play)
     vbox.add_child(play_center)
-    var controls := _make_label("Left joystick: move / steer    Drag right side: camera\nENTER: car, bike or CNG    GAS / BRAKE while driving\nKeyboard: WASD, Shift run, Space jump, E enter/exit", 18, Color(0.78, 0.86, 0.94), HORIZONTAL_ALIGNMENT_CENTER)
+    var controls := _make_label("Left joystick: move / steer    Drag right side: camera\nFIRE / JUMP / CROUCH / RUN on right    ENTER: car, bike or CNG\nKeyboard: WASD, Shift run, Space jump, C crouch, E enter/exit", 18, Color(0.78, 0.86, 0.94), HORIZONTAL_ALIGNMENT_CENTER)
     vbox.add_child(controls)
-    var note := _make_label("Phase 1 playable prototype • Infinix NOTE 50S 5G: High/Ultra • Galaxy A07: Medium", 16, Color(0.62, 0.74, 0.84), HORIZONTAL_ALIGNMENT_CENTER)
+    var note := _make_label("v6 Godot fallback • Infinix NOTE 50S 5G: High/Ultra • Galaxy A07: Medium", 16, Color(0.62, 0.74, 0.84), HORIZONTAL_ALIGNMENT_CENTER)
     vbox.add_child(note)
 
 func start_game() -> void:
@@ -2018,6 +2055,14 @@ func _toggle_pause() -> void:
 func _refresh_context_buttons() -> void:
     var driving := not current_vehicle.is_empty()
     (context_buttons["jump"] as Button).visible = not driving
+    (context_buttons["fire"] as Button).visible = not driving
+    (context_buttons["crouch"] as Button).visible = not driving
+    if driving:
+        fire_held = false
+    if crosshair_label != null:
+        crosshair_label.visible = not driving
+    if ammo_label != null:
+        ammo_label.visible = not driving
     (context_buttons["run"] as Button).visible = not driving
     (context_buttons["enter"] as Button).visible = true
     (context_buttons["enter"] as Button).text = "EXIT" if driving else "ENTER"
@@ -2280,6 +2325,8 @@ func _unhandled_input(event: InputEvent) -> void:
                 interact_queued = true
             elif key.keycode == KEY_ESCAPE or key.keycode == KEY_P:
                 _toggle_pause()
+            elif key.keycode == KEY_C:
+                crouch_toggle = not crouch_toggle
             elif key.keycode == KEY_R:
                 _reset_actor()
 
@@ -2304,7 +2351,7 @@ func _input_vector() -> Vector2:
     return v
 
 func _update_camera(delta: float) -> void:
-    var target := _actor_position() + Vector3(0, 1.75, 0)
+    var target := _actor_position() + Vector3(0, 1.25 if (crouch_toggle and current_vehicle.is_empty()) else 1.75, 0)
     var follow := 1.0 if delta >= 1.0 else 1.0 - exp(-delta * 9.0)
     cam_target = cam_target.lerp(target, follow)
     var driving := not current_vehicle.is_empty()
@@ -2348,6 +2395,7 @@ func _physics_process(delta: float) -> void:
         _update_player(delta)
     else:
         _update_driving(delta)
+    _update_firing(delta)
     _update_traffic(delta)
     _update_pedestrians(delta)
     _update_streaming(delta)
@@ -2364,8 +2412,11 @@ func _update_player(delta: float) -> void:
     var wish_len := wish.length()
     if wish_len > 0.001:
         wish = wish.normalized() * minf(1.0, wish_len)
-    var running := run_toggle or Input.is_key_pressed(KEY_SHIFT) or input.length() > 0.92
-    var max_speed := 7.6 if running else 4.35
+    var running := (run_toggle or Input.is_key_pressed(KEY_SHIFT) or input.length() > 0.92) and not crouch_toggle
+    var max_speed := 2.15 if crouch_toggle else (7.6 if running else 4.35)
+    if player_visual != null:
+        var target_sy := 0.70 if crouch_toggle else 1.0
+        player_visual.scale.y = lerpf(player_visual.scale.y, target_sy, 1.0 - exp(-delta * 12.0))
     var horizontal := Vector3(player.velocity.x, 0, player.velocity.z)
     var blend := 1.0 - exp(-delta * (11.0 if player.is_on_floor() else 4.5))
     horizontal = horizontal.lerp(wish * max_speed, blend)
@@ -2392,6 +2443,57 @@ func _update_player(delta: float) -> void:
     player.rotation.y = player_heading
     walk_phase += delta * (4.0 + player_speed_now * 1.55)
     _animate_character(player_parts, player_speed_now, walk_phase, not player.is_on_floor())
+
+func _update_firing(delta: float) -> void:
+    fire_cooldown = maxf(0.0, fire_cooldown - delta)
+    if reload_timer > 0.0:
+        reload_timer -= delta
+        if reload_timer <= 0.0:
+            ammo = 30
+    for i in range(tracers.size() - 1, -1, -1):
+        tracers[i]["ttl"] = float(tracers[i]["ttl"]) - delta
+        if float(tracers[i]["ttl"]) <= 0.0:
+            (tracers[i]["node"] as Node3D).queue_free()
+            tracers.remove_at(i)
+    if not fire_held or not current_vehicle.is_empty() or fire_cooldown > 0.0 or reload_timer > 0.0:
+        return
+    if ammo <= 0:
+        reload_timer = 1.2
+        return
+    fire_cooldown = 0.13
+    ammo -= 1
+    if ammo <= 0:
+        reload_timer = 1.2
+    player_heading = cam_yaw
+    player.rotation.y = player_heading
+    var fwd := Vector3(-sin(cam_yaw), 0.0, -cos(cam_yaw))
+    var origin := player.global_position + Vector3(0, 1.05 if crouch_toggle else 1.45, 0) + fwd * 0.55
+    var tracer := MeshInstance3D.new()
+    var mesh := BoxMesh.new()
+    mesh.size = Vector3(0.035, 0.035, 16.0)
+    tracer.mesh = mesh
+    var m := StandardMaterial3D.new()
+    m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    m.albedo_color = Color(1.0, 0.72, 0.22)
+    tracer.material_override = m
+    tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(tracer)
+    tracer.global_position = origin + fwd * 8.0
+    tracer.rotation.y = player_heading
+    tracers.append({"node": tracer, "ttl": 0.07})
+    var flash := MeshInstance3D.new()
+    var sm := SphereMesh.new()
+    sm.radius = 0.16
+    sm.height = 0.32
+    flash.mesh = sm
+    var fm := StandardMaterial3D.new()
+    fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    fm.albedo_color = Color(1.0, 0.55, 0.12)
+    flash.material_override = fm
+    flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(flash)
+    flash.global_position = origin + fwd * 0.25
+    tracers.append({"node": flash, "ttl": 0.05})
 
 func _nearest_enterable_vehicle() -> Dictionary:
     var best: Dictionary = {}
@@ -2713,6 +2815,11 @@ func _update_hud() -> void:
     var speed_kmh := 0
     if not current_vehicle.is_empty():
         speed_kmh = int(absf(float(current_vehicle["speed"])) * 3.6)
+    if ammo_label != null:
+        ammo_label.text = "RELOADING..." if reload_timer > 0.0 else "%d / 90" % ammo
+    if health_bar != null:
+        health_bar.offset_right = -148.0 + 296.0 * clampf(health / 100.0, 0.0, 1.0)
+        health_bar.color = Color(0.25, 0.95, 0.45, 0.95) if health > 35.0 else Color(0.95, 0.30, 0.25, 0.95)
     status_label.text = "❤ %d   %s   %02d:%02d   %s%s" % [int(health), stars, hour, minute, weather, ("   %d km/h" % speed_kmh) if not current_vehicle.is_empty() else ""]
     if bust_timer <= 0.0:
         if not current_vehicle.is_empty():

@@ -65,6 +65,17 @@ func _initialize() -> void:
     assert(main.mission_index == 1, "mission 1 did not complete")
     assert(main.money == 2000, "mission reward wrong: %d" % main.money)
 
+    # v6 HUD: crouch + fire must work through physics path.
+    assert(main.context_buttons.has("fire"), "fire button missing")
+    assert(main.context_buttons.has("crouch"), "crouch button missing")
+    main.crouch_toggle = true
+    main.fire_held = true
+    for i in 12:
+        await physics_frame
+    main.fire_held = false
+    main.crouch_toggle = false
+    assert(main.ammo < 30, "firing did not consume ammo: %d" % main.ammo)
+
     # Quality + weather switches must not crash.
     for q in 4:
         main._apply_quality(q)
